@@ -82,6 +82,20 @@ mod tests {
     }
 
     #[test]
+    fn states_the_limits_that_the_agent_checks_in_a_report() {
+        let plugin = document("plugin");
+        assert_eq!(plugin["properties"]["id"]["pattern"], "^[a-z0-9_-]{1,64}$");
+        assert_eq!(plugin["properties"]["ttl_s"]["minimum"], 1);
+        assert_eq!(
+            plugin["$defs"]["Item"]["properties"]["id"]["pattern"],
+            "^[a-z0-9_]{1,64}$"
+        );
+        for sum in plugin["$defs"]["Sum"]["oneOf"].as_array().unwrap() {
+            assert_eq!(sum["properties"]["id"]["pattern"], "^[a-z0-9_]{1,64}$");
+        }
+    }
+
+    #[test]
     fn writes_a_file_per_document() {
         let dir = TempDir::new("schema");
         write(dir.path()).unwrap();

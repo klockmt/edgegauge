@@ -261,6 +261,7 @@
       "properties": {
         "id": {
           "description": "Stable: history and problems refer to it. `[a-z0-9_]`, at most 64.",
+          "pattern": "^[a-z0-9_]{1,64}$",
           "type": "string"
         },
         "label": {

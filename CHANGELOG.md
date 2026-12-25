@@ -22,3 +22,4 @@ All notable changes to this project are written here, in the form of
 - Answers from the fixtures, for building the page without a machine.
 - `edgegauge serve`: loopback by default, never a wildcard address, the history flushed on SIGTERM.
 - A guide for development, with who owns which file, in `docs/DEVELOPMENT.md`.
+- The plugin schema states the id and `ttl_s` limits the agent checks.

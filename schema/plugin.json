@@ -6,6 +6,7 @@
       "properties": {
         "id": {
           "description": "Stable: history and problems refer to it. `[a-z0-9_]`, at most 64.",
+          "pattern": "^[a-z0-9_]{1,64}$",
           "type": "string"
         },
         "label": {
@@ -74,6 +75,7 @@
           "description": "Integral over the day of the item `power` (unit `w`), in `wh`.",
           "properties": {
             "id": {
+              "pattern": "^[a-z0-9_]{1,64}$",
               "type": "string"
             },
             "kind": {
@@ -100,6 +102,7 @@
           "description": "Seconds of the day during which the item `item` was above the item `limit` (same unit).",
           "properties": {
             "id": {
+              "pattern": "^[a-z0-9_]{1,64}$",
               "type": "string"
             },
             "item": {
@@ -213,6 +216,7 @@
   "properties": {
     "id": {
       "description": "`[a-z0-9_-]`, at most 64.",
+      "pattern": "^[a-z0-9_-]{1,64}$",
       "type": "string"
     },
     "items": {
@@ -238,7 +242,7 @@
       "default": null,
       "description": "How long a file in `metrics.d` stays valid after it was written. Required there, ignored for exec.",
       "format": "uint32",
-      "minimum": 0,
+      "minimum": 1,
       "type": [
         "integer",
         "null"

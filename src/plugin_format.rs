@@ -66,6 +66,7 @@ pub enum Value {
 #[serde(deny_unknown_fields)]
 pub struct Item {
     /// Stable: history and problems refer to it. `[a-z0-9_]`, at most 64.
+    #[schemars(regex(pattern = r"^[a-z0-9_]{1,64}$"))]
     pub id: String,
     pub label: Localized,
     pub value: Option<Value>,
@@ -81,12 +82,14 @@ pub struct Item {
 pub enum Sum {
     /// Integral over the day of the item `power` (unit `w`), in `wh`.
     DailyEnergy {
+        #[schemars(regex(pattern = r"^[a-z0-9_]{1,64}$"))]
         id: String,
         label: Localized,
         power: String,
     },
     /// Seconds of the day during which the item `item` was above the item `limit` (same unit).
     DailyTimeAbove {
+        #[schemars(regex(pattern = r"^[a-z0-9_]{1,64}$"))]
         id: String,
         label: Localized,
         item: String,
@@ -121,10 +124,12 @@ impl Sum {
 pub struct Report {
     pub schema: PluginSchema,
     /// `[a-z0-9_-]`, at most 64.
+    #[schemars(regex(pattern = r"^[a-z0-9_-]{1,64}$"))]
     pub id: String,
     pub title: Localized,
     /// How long a file in `metrics.d` stays valid after it was written. Required there, ignored for exec.
     #[serde(default)]
+    #[schemars(range(min = 1))]
     pub ttl_s: Option<u32>,
     pub items: Vec<Item>,
     #[serde(default)]
