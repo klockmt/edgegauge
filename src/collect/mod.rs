@@ -9,6 +9,7 @@
 
 mod cpu;
 mod files;
+mod machine;
 mod memory;
 #[cfg(test)]
 mod testing;
@@ -56,6 +57,7 @@ impl Collector {
     /// Reads the machine once.
     pub async fn read(&mut self) -> Reading {
         Reading {
+            machine: machine::read(&self.root),
             cpu: self.cpu.read(&self.root),
             memory: memory::read(&self.root),
             ..Reading::default()

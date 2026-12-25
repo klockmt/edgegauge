@@ -25,3 +25,4 @@ All notable changes to this project are written here, in the form of
 - The plugin schema states the id and `ttl_s` limits the agent checks.
 - CPU usage, per core too, load and each core's frequency.
 - Memory and swap.
+- Host name, system, kernel, architecture, uptime and whether the machine is a phone.
