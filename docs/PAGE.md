@@ -1,0 +1,44 @@
+# The page
+
+What the page must do and how it looks. The reference is the mockup in `docs/mockups/3-opencode-mobile/`: open its
+`index.html`, with `?state=problem` or `?state=offline` for the other situations. Its figures are made up.
+
+It shows the health of a few small servers to one person, who opens it mostly on a phone, for a few seconds, to answer
+"is everything all right?", and sometimes on a PC to look closer.
+
+## Order of importance
+
+1. Is everything all right? If not, what is wrong, on which machine, since when.
+2. CPU, memory, disk, network and temperature of the machine, with a chart where history exists.
+3. Details, opened on demand: cores and frequencies, processes, containers (only where there are any), the machine's
+   plugin, system.
+
+## Rules
+
+- Plain words, sentence case, numbers and plurals by the page's language.
+- `null` reads "no data", never 0. Figures of a machine that does not answer look old and say how old they are.
+- Attention is orange, a problem is red, and both also carry a word and a sign: never colour alone.
+- Works from 360 x 800 up with no sideways scroll, with text at 200%, and on a phone held sideways. Touch targets of
+  44 px. Text contrast of WCAG AA. Everything reachable by keyboard in the order it is seen, visible focus, real buttons
+  and headings, `prefers-reduced-motion` respected.
+- No request leaves the page: no CDN, no web font service. The bundled font is OFL, with its licence beside it.
+- No logs section.
+
+## What the mockup does not show yet
+
+From the design review of 2026-12-24. Needed in v0.1:
+
+- Touching a problem leads to the part of the page that shows it.
+- The age of the figures is visible also when everything is all right.
+- Text sizes in `rem`, so that the browser's own text size counts.
+- A light theme that follows the system, with its contrast measured again.
+- English and Portuguese from one table of texts.
+- Loading: a sentence over still grey lines, no animation.
+- First run: "history is still being collected" in place of an empty chart.
+- A figure that was never read says so, without an empty chart.
+- The process that uses the most is named as such, and decimals are consistent.
+
+Needed with the hub (v0.3):
+
+- With many problems, the first three and "N more", so that the other machines stay on the first screen.
+- With many machines, those with problems first and the healthy ones in one line each.
