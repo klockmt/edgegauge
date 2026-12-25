@@ -240,6 +240,23 @@ async fn gives_back_a_process_that_does_not_end_in_time() {
     assert!(!child.wait().await.unwrap().success());
 }
 
+#[tokio::test]
+async fn ends_what_is_left_before_the_plugin_is_reaped() {
+    let mut command = command(Path::new("/bin/sh"));
+    let mut child = command.args(["-c", "sleep 60 & echo $!"]).spawn().unwrap();
+    let leader = child.id().unwrap();
+    let mut left = String::new();
+    let mut stdout = child.stdout.take().unwrap().take(16);
+    let mut group = Group(group_of(leader));
+    let read = stdout.read_to_string(&mut left);
+    let ((), read) = tokio::join!(group.end_after_leader(), read);
+    read.unwrap();
+    assert_gone(left.trim().parse().unwrap());
+    let stat = fs::read_to_string(format!("/proc/{leader}/stat")).expect("not yet reaped");
+    assert!(stat.contains(") Z "), "{stat}");
+    assert!(child.wait().await.unwrap().success());
+}
+
 #[test]
 fn never_names_every_process_or_the_agents_own_group() {
     assert_eq!(group_of(0), None);

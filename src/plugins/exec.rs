@@ -1,14 +1,16 @@
 //! Runs one exec plugin: a clean environment, its own process group, a time limit and a cap on
 //! what it may print. Whatever it leaves behind in its group is ended with it.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{Child, Command};
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::time;
 
 use super::{Failed, Limits};
@@ -63,7 +65,7 @@ fn command(program: &Path) -> Command {
     command
 }
 
-fn not_started(error: &std::io::Error) -> Run {
+fn not_started(error: &io::Error) -> Run {
     let why = format!("cannot start: {error}");
     Run {
         report: Err(Failed::new(PluginFailure::ExitStatus, why)),
@@ -89,8 +91,10 @@ async fn talk(
 ) -> Result<Vec<u8>, Failed> {
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let ended = async {
-        let status = child.wait().await;
         // A process left behind would hold the pipes open.
+        group.end_after_leader().await;
+        let status = child.wait().await;
+        // Only if the end could not be watched: nothing is left to do otherwise.
         group.end();
         status.map_err(|e| Failed::new(PluginFailure::ExitStatus, format!("cannot wait: {e}")))
     };
@@ -131,6 +135,16 @@ async fn keep_head(pipe: Option<impl AsyncRead + Unpin>, head: &mut Vec<u8>) -> 
 struct Group(Option<Pid>);
 
 impl Group {
+    /// Ends what the plugin left behind as soon as it has ended itself, and before it is reaped:
+    /// until then its number, which is the group's, cannot be given to another process.
+    async fn end_after_leader(&mut self) {
+        if let Some(leader) = self.0
+            && ended(leader).await.is_ok()
+        {
+            self.end();
+        }
+    }
+
     fn end(&mut self) {
         let Some(group) = self.0.take() else { return };
         match kill_process_group(group, Signal::KILL) {
@@ -151,6 +165,17 @@ impl Drop for Group {
 fn group_of(pid: u32) -> Option<Pid> {
     let pid = i32::try_from(pid).ok().and_then(Pid::from_raw);
     pid.filter(|pid| !pid.is_init())
+}
+
+/// Waits for our child to end without reaping it.
+async fn ended(child: Pid) -> io::Result<()> {
+    // Listens before the first look, so that an end between the two is not missed.
+    let mut children = signal(SignalKind::child())?;
+    let look = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    while waitid(WaitId::Pid(child), look)?.is_none() {
+        children.recv().await;
+    }
+    Ok(())
 }
 
 /// Waits for the killed process, so that no zombie stays. Gives it back if it does not end.
