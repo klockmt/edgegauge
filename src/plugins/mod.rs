@@ -10,9 +10,11 @@
 //! - Ids are unique in the answer, and the order stays the same from call to call.
 //! - The future must be `Send`.
 
+mod budget;
 mod exec;
 mod file;
 mod ledger;
+mod orphans;
 mod sources;
 #[cfg(test)]
 mod testing;
@@ -26,6 +28,7 @@ use crate::api::PluginFailure;
 use crate::config::PluginSettings;
 use crate::plugin_format::Report;
 use ledger::{Ledger, Line};
+pub use orphans::adopt_orphans;
 use sources::{Channel, Source};
 
 /// Exec plugins run together, so a sample waits at most `timeout` and `grace` for all of them:
@@ -124,6 +127,8 @@ pub struct Plugins {
     agent_uid: u32,
     limits: Limits,
     ledger: Ledger,
+    /// Whether what plugins leave behind comes to this process ([`adopt_orphans`]).
+    adopts: bool,
 }
 
 impl Plugins {
@@ -133,6 +138,7 @@ impl Plugins {
             agent_uid: sources::agent_uid(),
             limits: LIMITS,
             ledger: Ledger::default(),
+            adopts: orphans::adopts(),
         }
     }
 
@@ -149,7 +155,13 @@ impl Plugins {
         let mut outcomes = self.run_all(found.sources, now).await;
         let refused = found.refused.into_iter();
         outcomes.extend(refused.map(|r| (r.path, Ran::Refused(r.why))));
-        self.ledger.settle(outcomes)
+        let (collected, mut lines) = self.ledger.settle(outcomes);
+        if self.adopts {
+            // No plugin runs now: what is left is what one left behind.
+            let ended = orphans::end_strays(&self.ledger.stuck()).await;
+            lines.extend(self.ledger.note_strays(&ended));
+        }
+        (collected, lines)
     }
 
     /// Reads the files and runs the programs, all at once; the answers keep the sources' order.

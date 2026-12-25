@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use tokio::process::Child;
 
+use super::budget::Budget;
 use super::{Collected, Failed, Ran};
 use crate::api::PluginFailure;
 use crate::log;
@@ -15,6 +16,7 @@ const FAILED: &str = "plugin_failed";
 const REFUSED: &str = "plugin_refused";
 const DUPLICATE: &str = "plugin_duplicate";
 const RECOVERED: &str = "plugin_recovered";
+const LEFT: &str = "plugin_left_process";
 
 /// Enough for the reason and the start of stderr.
 const LOG_CHARS: usize = 300;
@@ -51,6 +53,9 @@ struct Known {
 #[derive(Debug, Default)]
 pub(super) struct Ledger {
     known: BTreeMap<PathBuf, Known>,
+    budget: Budget,
+    /// Whether the last sample had processes to end, so that the log says it once.
+    strays: bool,
 }
 
 impl Ledger {
@@ -58,6 +63,27 @@ impl Ledger {
         if stuck.is_some() {
             self.known.entry(path.to_owned()).or_default().stuck = stuck;
         }
+    }
+
+    /// The processes that were killed and have not ended.
+    pub fn stuck(&self) -> BTreeSet<u32> {
+        let stuck = self.known.values().filter_map(|known| known.stuck.as_ref());
+        stuck.filter_map(Child::id).collect()
+    }
+
+    /// The line for the programs that were ended because a plugin left them behind. Which
+    /// plugin did cannot be told: they are in no group of its runs any more.
+    pub fn note_strays(&mut self, ended: &[String]) -> Option<Line> {
+        let before = std::mem::replace(&mut self.strays, !ended.is_empty());
+        if before || ended.is_empty() {
+            return None;
+        }
+        let programs = ended.join(", ");
+        let detail = format!("ended what a plugin left outside its process group: {programs}");
+        Some(Line {
+            event: LEFT,
+            detail: one_line(&detail),
+        })
     }
 
     pub fn still_running(&mut self, path: &Path) -> bool {
@@ -86,7 +112,7 @@ impl Ledger {
                 Ran::Refused(why) => Some((REFUSED, why)),
                 Ran::Reported(report) => {
                     let (collected, why) = known.identify(&path, report);
-                    keep_unique(collected, why, &mut taken, &mut answer)
+                    keep_unique(collected, why, &mut taken, &mut self.budget, &mut answer)
                 }
             };
             lines.extend(known.note(&path, trouble));
@@ -99,14 +125,30 @@ fn keep_unique(
     collected: Collected,
     why: Option<String>,
     taken: &mut BTreeSet<String>,
+    budget: &mut Budget,
     answer: &mut Vec<Collected>,
 ) -> Option<Trouble> {
     if !taken.insert(collected.id.clone()) {
         let why = format!("id {:?} is taken by an earlier plugin", collected.id);
         return Some((DUPLICATE, why));
     }
+    let (collected, why) = within(budget, collected, why);
     answer.push(collected);
     why.map(|why| (FAILED, why))
+}
+
+/// A report that would name more figures than allowed is a failure, never cut.
+fn within(
+    budget: &mut Budget,
+    mut collected: Collected,
+    why: Option<String>,
+) -> (Collected, Option<String>) {
+    let report = collected.report.as_ref();
+    let Err(over) = report.map_or(Ok(()), |report| budget.admit(report)) else {
+        return (collected, why);
+    };
+    collected.report = Err(PluginFailure::Invalid);
+    (collected, Some(over))
 }
 
 impl Known {

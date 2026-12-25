@@ -154,6 +154,45 @@ fn takes_no_while_on_an_energy() {
     assert!(error.contains("while"), "{error}");
 }
 
+/// The sample report with `count` more items, each of its own id.
+fn with_items(count: usize) -> Result<Report, FormatError> {
+    let mut report = report();
+    let item = report.items[0].clone();
+    report.items.extend((0..count).map(|number| Item {
+        id: format!("extra_{number}"),
+        ..item.clone()
+    }));
+    report.check().map(|()| report)
+}
+
+#[test]
+fn takes_no_more_items_or_sums_than_the_limits() {
+    let room = MAX_ITEMS - report().items.len();
+    assert!(with_items(room).is_ok());
+    let error = with_items(room + 1).unwrap_err().to_string();
+    assert_eq!(error, "129 items: expected at most 128");
+    let mut sums = report();
+    let sum = sums.sums[0].clone();
+    sums.sums = vec![sum; MAX_SUMS + 1];
+    let error = sums.check().unwrap_err().to_string();
+    assert_eq!(error, "17 sums: expected at most 16");
+}
+
+#[test]
+fn takes_no_longer_text_than_the_limit_anywhere() {
+    // Characters, not bytes, as the schema's maxLength counts them.
+    let longest = "é".repeat(MAX_TEXT_CHARS);
+    for place in ["Phone", "Power", "b", "Energy today"] {
+        let quoted = format!("\"en\": {place:?}");
+        let fits = REPORT.replacen(&quoted, &format!("\"en\": {longest:?}"), 1);
+        assert!(Report::parse(fits.as_bytes()).is_ok(), "{place}");
+        let error = refused(&quoted, &format!("\"en\": \"{longest}x\""));
+        assert!(error.contains("of 201 characters"), "{place}: {error}");
+    }
+    let error = refused("\"Celular\"", &format!("\"{longest}x\""));
+    assert!(error.contains("of 201 characters"), "{error}");
+}
+
 #[test]
 fn accepts_the_complete_example_of_the_plugin_guide() {
     let guide = include_str!("../../docs/PLUGINS.md");
