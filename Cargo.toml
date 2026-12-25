@@ -10,6 +10,8 @@ publish = false
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 # The local day of the daily sums needs the time zone, which std does not read.
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+# The size of a filesystem: std has no statvfs, and unsafe code is forbidden here.
+rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
 schemars = "1.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

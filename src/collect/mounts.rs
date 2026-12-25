@@ -1,0 +1,129 @@
+//! The block devices that are mounted, from `/proc/self/mountinfo`.
+
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mounted {
+    /// `major:minor` as mountinfo gives it; the major is 0 for btrfs.
+    pub number: String,
+    /// The block device's path, such as `/dev/mapper/root`.
+    pub source: String,
+    /// The filesystem itself is read-only, not only this mount of it: a sandbox that remounts
+    /// everything read-only for the agent does not show here.
+    pub read_only: bool,
+    /// Where it is mounted, the shortest path first.
+    pub points: Vec<String>,
+}
+
+struct Line<'a> {
+    number: &'a str,
+    point: String,
+    source: &'a str,
+    read_only: bool,
+}
+
+impl<'a> Line<'a> {
+    fn parse(line: &'a str) -> Option<Line<'a>> {
+        let (mount, filesystem) = line.split_once(" - ")?;
+        let mut mount = mount.split(' ');
+        let number = mount.nth(2)?;
+        let point = unescaped(mount.nth(1)?);
+        let mut filesystem = filesystem.split(' ').skip(1);
+        let source = filesystem.next()?;
+        let read_only = filesystem.next()?.split(',').any(|option| option == "ro");
+        Some(Line {
+            number,
+            point,
+            source,
+            read_only,
+        })
+    }
+}
+
+/// One entry per block device, however many times it is mounted: bind mounts and btrfs
+/// subvolumes are the same disk. A mount hidden under a later one does not count.
+pub fn block_devices(mountinfo: &str) -> Vec<Mounted> {
+    let on_top: BTreeMap<String, Line> = mountinfo
+        .lines()
+        .filter_map(Line::parse)
+        .map(|line| (line.point.clone(), line))
+        .collect();
+    let mut devices: BTreeMap<&str, Mounted> = BTreeMap::new();
+    let real = on_top
+        .into_values()
+        .filter(|l| l.source.starts_with("/dev/"));
+    for line in real {
+        let device = devices.entry(line.number).or_insert_with(|| Mounted {
+            number: line.number.to_owned(),
+            source: line.source.to_owned(),
+            read_only: line.read_only,
+            points: Vec::new(),
+        });
+        device.points.push(line.point);
+    }
+    sorted(devices.into_values().collect())
+}
+
+fn sorted(mut devices: Vec<Mounted>) -> Vec<Mounted> {
+    for device in &mut devices {
+        device
+            .points
+            .sort_by(|a, b| (a.len(), a).cmp(&(b.len(), b)));
+    }
+    devices.sort_by(|a, b| a.points.cmp(&b.points));
+    devices
+}
+
+/// The kernel writes a space, tab, newline or backslash of a path as `\ooo`.
+fn unescaped(path: &str) -> String {
+    let mut parts = path.split('\\');
+    let mut plain = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let code = part.get(..3).and_then(|o| u8::from_str_radix(o, 8).ok());
+        match code {
+            Some(code) => {
+                plain.push(char::from(code));
+                plain.push_str(&part[3..]);
+            }
+            None => plain.push_str(part),
+        }
+    }
+    plain
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MOUNTS: &str = "\
+        21 1 0:28 /@ / rw shared:1 - btrfs /dev/mapper/root rw,subvol=/@\n\
+        22 21 0:28 /@home /home rw - btrfs /dev/mapper/root rw,subvol=/@home\n\
+        23 21 254:1 / /usr ro,nodev - erofs /dev/mapper/usr ro\n\
+        24 21 259:1 / /boot rw - vfat /dev/nvme0n1p1 rw\n\
+        25 24 259:1 /x /var/lib/a\\040b ro - vfat /dev/nvme0n1p1 rw\n\
+        26 21 0:30 / /tmp rw - tmpfs tmpfs rw\n\
+        27 21 8:1 / /data rw - ext4 /dev/sda1 rw\n\
+        28 27 0:31 / /data rw - tmpfs tmpfs rw\n\
+        garbage\n";
+
+    #[test]
+    fn keeps_one_entry_per_real_device() {
+        let devices = block_devices(MOUNTS);
+        let points: Vec<&[String]> = devices.iter().map(|d| d.points.as_slice()).collect();
+        let wanted: [&[&str]; 3] = [&["/", "/home"], &["/boot", "/var/lib/a b"], &["/usr"]];
+        assert_eq!(points, wanted);
+    }
+
+    #[test]
+    fn tells_a_read_only_filesystem_from_a_read_only_mount() {
+        let devices = block_devices(MOUNTS);
+        let read_only: Vec<bool> = devices.iter().map(|d| d.read_only).collect();
+        assert_eq!(read_only, [false, false, true]);
+    }
+
+    #[test]
+    fn undoes_the_escapes_and_keeps_what_is_not_one() {
+        assert_eq!(unescaped(r"a\040b\134c"), r"a b\c");
+        assert_eq!(unescaped(r"a\x"), "ax");
+    }
+}

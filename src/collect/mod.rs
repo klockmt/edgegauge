@@ -8,9 +8,13 @@
 //! - The future must be `Send`, and the call must end well within the sample interval.
 
 mod cpu;
+mod disks;
 mod files;
+mod filesystems;
 mod machine;
 mod memory;
+mod mounts;
+mod rates;
 mod temperatures;
 #[cfg(test)]
 mod testing;
@@ -19,6 +23,9 @@ use std::path::{Path, PathBuf};
 
 use crate::api::{Container, Cpu, Disk, Interface, Machine, Memory, Process, Temperature};
 use cpu::CpuSampler;
+use disks::DiskReader;
+use filesystems::{Filesystems, Statvfs};
+use rates::{Monotonic, Stopwatch};
 
 /// What one reading of the machine holds: the parts of `api::Status` that come from the system.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -39,7 +46,10 @@ pub struct Reading {
 #[derive(Debug)]
 pub struct Collector {
     root: PathBuf,
+    stopwatch: Box<dyn Stopwatch>,
+    filesystems: Box<dyn Filesystems>,
     cpu: CpuSampler,
+    disks: DiskReader,
 }
 
 impl Collector {
@@ -47,7 +57,12 @@ impl Collector {
     pub fn new(root: &Path) -> Collector {
         Collector {
             root: root.to_owned(),
+            stopwatch: Box::new(Monotonic),
+            filesystems: Box::new(Statvfs {
+                root: root.to_owned(),
+            }),
             cpu: CpuSampler::default(),
+            disks: DiskReader::default(),
         }
     }
 
@@ -57,6 +72,7 @@ impl Collector {
 
     /// Reads the machine once.
     pub async fn read(&mut self) -> Reading {
+        let now = self.stopwatch.now();
         let temperatures = temperatures::read(&self.root);
         let mut cpu = self.cpu.read(&self.root);
         cpu.temperature_c = temperatures.as_deref().and_then(temperatures::of_cpu);
@@ -64,6 +80,7 @@ impl Collector {
             machine: machine::read(&self.root),
             cpu,
             memory: memory::read(&self.root),
+            disks: self.disks.read(&self.root, &*self.filesystems, now),
             temperatures,
             ..Reading::default()
         }
