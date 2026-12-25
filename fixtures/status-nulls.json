@@ -1,0 +1,147 @@
+{
+  "schema": "edgegauge.status/v1",
+  "agent_version": "0.1.0",
+  "machine": {
+    "name": null,
+    "kind": "server",
+    "os": null,
+    "kernel": null,
+    "arch": null,
+    "uptime_s": null
+  },
+  "time": {
+    "unix_s": 1798113600,
+    "clock_synchronised": null
+  },
+  "state": "ok",
+  "problems": [],
+  "cpu": {
+    "usage_pct": null,
+    "temperature_c": null,
+    "load_1m": null,
+    "load_5m": null,
+    "load_15m": null,
+    "cores": null
+  },
+  "memory": {
+    "total_bytes": null,
+    "used_bytes": null,
+    "available_bytes": null,
+    "swap_total_bytes": null,
+    "swap_used_bytes": null
+  },
+  "disks": null,
+  "network": null,
+  "temperatures": null,
+  "processes": null,
+  "failed_services": null,
+  "containers": null,
+  "plugins": [
+    {
+      "id": "phone",
+      "title": null,
+      "failure": null,
+      "items": [
+        {
+          "id": "battery_percent",
+          "label": {
+            "en": "Battery",
+            "pt-BR": "Bateria"
+          },
+          "value": null,
+          "state": "ok"
+        },
+        {
+          "id": "charge_limit",
+          "label": {
+            "en": "Charge limit",
+            "pt-BR": "Limite de carga"
+          },
+          "value": null,
+          "state": "ok"
+        },
+        {
+          "id": "charging",
+          "label": {
+            "en": "Charging",
+            "pt-BR": "Carregando"
+          },
+          "value": null,
+          "state": "ok"
+        },
+        {
+          "id": "power",
+          "label": {
+            "en": "Power",
+            "pt-BR": "Potência"
+          },
+          "value": null,
+          "state": "ok"
+        },
+        {
+          "id": "voltage",
+          "label": {
+            "en": "Voltage",
+            "pt-BR": "Tensão"
+          },
+          "value": null,
+          "state": "ok"
+        },
+        {
+          "id": "temperature",
+          "label": {
+            "en": "Battery temperature",
+            "pt-BR": "Temperatura da bateria"
+          },
+          "value": null,
+          "state": "ok"
+        },
+        {
+          "id": "cycles",
+          "label": {
+            "en": "Cycles",
+            "pt-BR": "Ciclos"
+          },
+          "value": null,
+          "state": "ok"
+        },
+        {
+          "id": "boot_slot",
+          "label": {
+            "en": "Boot slot",
+            "pt-BR": "Partição de boot"
+          },
+          "value": null,
+          "state": "ok"
+        },
+        {
+          "id": "slot_marked_good",
+          "label": {
+            "en": "Slot marked good",
+            "pt-BR": "Partição aprovada"
+          },
+          "value": null,
+          "state": "ok"
+        },
+        {
+          "id": "watchdog_active",
+          "label": {
+            "en": "Watchdog active",
+            "pt-BR": "Watchdog ativo"
+          },
+          "value": null,
+          "state": "ok"
+        },
+        {
+          "id": "watchdog_resets",
+          "label": {
+            "en": "Watchdog resets",
+            "pt-BR": "Reinícios pelo watchdog"
+          },
+          "value": null,
+          "state": "ok"
+        }
+      ]
+    }
+  ]
+}

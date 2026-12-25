@@ -1,0 +1,341 @@
+{
+  "schema": "edgegauge.status/v1",
+  "agent_version": "0.1.0",
+  "machine": {
+    "name": "moto-g60",
+    "kind": "phone",
+    "os": "Duranium",
+    "kernel": "7.3.0",
+    "arch": "aarch64",
+    "uptime_s": 1096860
+  },
+  "time": {
+    "unix_s": 1798113600,
+    "clock_synchronised": true
+  },
+  "state": "ok",
+  "problems": [],
+  "cpu": {
+    "usage_pct": 18,
+    "temperature_c": 47,
+    "load_1m": 0.84,
+    "load_5m": 0.71,
+    "load_15m": 0.66,
+    "cores": [
+      {
+        "index": 0,
+        "usage_pct": 31,
+        "frequency_mhz": 1209
+      },
+      {
+        "index": 1,
+        "usage_pct": 24,
+        "frequency_mhz": 1209
+      },
+      {
+        "index": 2,
+        "usage_pct": 12,
+        "frequency_mhz": 998
+      },
+      {
+        "index": 3,
+        "usage_pct": 9,
+        "frequency_mhz": 998
+      },
+      {
+        "index": 4,
+        "usage_pct": 22,
+        "frequency_mhz": 1209
+      },
+      {
+        "index": 5,
+        "usage_pct": 14,
+        "frequency_mhz": 998
+      },
+      {
+        "index": 6,
+        "usage_pct": 18,
+        "frequency_mhz": 2208
+      },
+      {
+        "index": 7,
+        "usage_pct": 15,
+        "frequency_mhz": 2208
+      }
+    ]
+  },
+  "memory": {
+    "total_bytes": 3718250496,
+    "used_bytes": 1084227584,
+    "available_bytes": 2634022912,
+    "swap_total_bytes": 1859125248,
+    "swap_used_bytes": 100663296
+  },
+  "disks": [
+    {
+      "mount": "/",
+      "total_bytes": 102005473280,
+      "used_bytes": 7945689498,
+      "available_bytes": 94059783782,
+      "used_pct": 7.8,
+      "read_bytes_per_s": 400000,
+      "write_bytes_per_s": 1200000
+    }
+  ],
+  "network": [
+    {
+      "name": "eth0",
+      "kind": "ethernet",
+      "rx_bytes_per_s": 775000,
+      "tx_bytes_per_s": 225000
+    }
+  ],
+  "temperatures": [
+    {
+      "name": "cpu-thermal",
+      "kind": "cpu",
+      "temperature_c": 47
+    },
+    {
+      "name": "battery",
+      "kind": "battery",
+      "temperature_c": 33
+    },
+    {
+      "name": "charger",
+      "kind": "charger",
+      "temperature_c": 38
+    },
+    {
+      "name": "ufs-thermal",
+      "kind": "storage",
+      "temperature_c": 36
+    }
+  ],
+  "processes": [
+    {
+      "pid": 912,
+      "name": "AdGuardHome",
+      "user": "adguard",
+      "cpu_pct": 4.1,
+      "memory_bytes": 155189248
+    },
+    {
+      "pid": 701,
+      "name": "tailscaled",
+      "user": "root",
+      "cpu_pct": 2.6,
+      "memory_bytes": 63963136
+    },
+    {
+      "pid": 1204,
+      "name": "edgegauge",
+      "user": "edgegauge",
+      "cpu_pct": 0.7,
+      "memory_bytes": 9437184
+    },
+    {
+      "pid": 588,
+      "name": "NetworkManager",
+      "user": "root",
+      "cpu_pct": 0.4,
+      "memory_bytes": 18874368
+    },
+    {
+      "pid": 301,
+      "name": "systemd-journald",
+      "user": "root",
+      "cpu_pct": 0.3,
+      "memory_bytes": 25165824
+    },
+    {
+      "pid": 990,
+      "name": "hanoip-bot",
+      "user": "bot",
+      "cpu_pct": 0.1,
+      "memory_bytes": 5242880
+    }
+  ],
+  "failed_services": [],
+  "containers": null,
+  "plugins": [
+    {
+      "id": "phone",
+      "title": {
+        "en": "Phone",
+        "pt-BR": "Celular"
+      },
+      "failure": null,
+      "items": [
+        {
+          "id": "battery_percent",
+          "label": {
+            "en": "Battery",
+            "pt-BR": "Bateria"
+          },
+          "value": {
+            "type": "number",
+            "number": 78,
+            "unit": "pct"
+          },
+          "state": "ok"
+        },
+        {
+          "id": "charge_limit",
+          "label": {
+            "en": "Charge limit",
+            "pt-BR": "Limite de carga"
+          },
+          "value": {
+            "type": "number",
+            "number": 80,
+            "unit": "pct"
+          },
+          "state": "ok"
+        },
+        {
+          "id": "charging",
+          "label": {
+            "en": "Charging",
+            "pt-BR": "Carregando"
+          },
+          "value": {
+            "type": "boolean",
+            "boolean": true
+          },
+          "state": "ok"
+        },
+        {
+          "id": "power",
+          "label": {
+            "en": "Power",
+            "pt-BR": "Potência"
+          },
+          "value": {
+            "type": "number",
+            "number": 2.9,
+            "unit": "w"
+          },
+          "state": "ok"
+        },
+        {
+          "id": "voltage",
+          "label": {
+            "en": "Voltage",
+            "pt-BR": "Tensão"
+          },
+          "value": {
+            "type": "number",
+            "number": 4.12,
+            "unit": "v"
+          },
+          "state": "ok"
+        },
+        {
+          "id": "temperature",
+          "label": {
+            "en": "Battery temperature",
+            "pt-BR": "Temperatura da bateria"
+          },
+          "value": {
+            "type": "number",
+            "number": 33,
+            "unit": "c"
+          },
+          "state": "ok"
+        },
+        {
+          "id": "cycles",
+          "label": {
+            "en": "Cycles",
+            "pt-BR": "Ciclos"
+          },
+          "value": {
+            "type": "number",
+            "number": 212,
+            "unit": "count"
+          },
+          "state": "ok"
+        },
+        {
+          "id": "boot_slot",
+          "label": {
+            "en": "Boot slot",
+            "pt-BR": "Partição de boot"
+          },
+          "value": {
+            "type": "text",
+            "text": {
+              "en": "b",
+              "pt-BR": "b"
+            }
+          },
+          "state": "ok"
+        },
+        {
+          "id": "slot_marked_good",
+          "label": {
+            "en": "Slot marked good",
+            "pt-BR": "Partição aprovada"
+          },
+          "value": {
+            "type": "boolean",
+            "boolean": true
+          },
+          "state": "ok"
+        },
+        {
+          "id": "watchdog_active",
+          "label": {
+            "en": "Watchdog active",
+            "pt-BR": "Watchdog ativo"
+          },
+          "value": {
+            "type": "boolean",
+            "boolean": true
+          },
+          "state": "ok"
+        },
+        {
+          "id": "watchdog_resets",
+          "label": {
+            "en": "Watchdog resets",
+            "pt-BR": "Reinícios pelo watchdog"
+          },
+          "value": {
+            "type": "number",
+            "number": 0,
+            "unit": "count"
+          },
+          "state": "ok"
+        },
+        {
+          "id": "energy_today",
+          "label": {
+            "en": "Energy used today",
+            "pt-BR": "Energia usada hoje"
+          },
+          "value": {
+            "type": "number",
+            "number": 41.6,
+            "unit": "wh"
+          },
+          "state": "ok"
+        },
+        {
+          "id": "above_limit_today",
+          "label": {
+            "en": "Above the limit today",
+            "pt-BR": "Acima do limite hoje"
+          },
+          "value": {
+            "type": "number",
+            "number": 0,
+            "unit": "s"
+          },
+          "state": "ok"
+        }
+      ]
+    }
+  ]
+}

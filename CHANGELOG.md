@@ -18,3 +18,4 @@ All notable changes to this project are written here, in the form of
 - JSON Schemas of the API and the plugin format in `schema/`, written by `edgegauge schema`.
 - The server: the API and the embedded page, `GET` and `HEAD` only, for the machine's own names.
 - The agent samples every 10 s, keeps the latest figures and answers the server from them.
+- Made-up figures of every situation in `fixtures/`.
