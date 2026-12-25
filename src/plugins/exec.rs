@@ -3,7 +3,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use rustix::io::Errno;
@@ -90,20 +90,25 @@ async fn talk(
     errors: &mut Vec<u8>,
 ) -> Result<Vec<u8>, Failed> {
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-    let ended = async {
-        // A process left behind would hold the pipes open.
-        group.end_after_leader().await;
-        let status = child.wait().await;
-        // Only if the end could not be watched: nothing is left to do otherwise.
-        group.end();
-        status.map_err(|e| Failed::new(PluginFailure::ExitStatus, format!("cannot wait: {e}")))
-    };
-    let (output, (), status) =
-        tokio::try_join!(read_capped(stdout, cap), keep_head(stderr, errors), ended)?;
+    let (output, (), status) = tokio::try_join!(
+        read_capped(stdout, cap),
+        keep_head(stderr, errors),
+        end_of(child, group)
+    )?;
     if !status.success() {
         return Err(Failed::new(PluginFailure::ExitStatus, status.to_string()));
     }
     Ok(output)
+}
+
+/// How the plugin ended, once whatever it left in its group is ended too.
+async fn end_of(child: &mut Child, group: &mut Group) -> Result<ExitStatus, Failed> {
+    // A process left behind would hold the pipes open.
+    group.end_after_leader().await;
+    let status = child.wait().await;
+    // Only if the end could not be watched: nothing is left to do otherwise.
+    group.end();
+    status.map_err(|e| Failed::new(PluginFailure::ExitStatus, format!("cannot wait: {e}")))
 }
 
 /// Fails as soon as more than `cap` bytes came, without reading the rest.
