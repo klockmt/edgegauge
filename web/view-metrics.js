@@ -22,12 +22,12 @@ function metric(model, { id, title, figure, level = null }, ...body) {
 	return h('section', attrs, head(id, title, figure, level, model.say.words), body);
 }
 
-function cpuText(cpu, { words, format }) {
-	const temp = isNumber(cpu.temperature_c) ? format.temperature(cpu.temperature_c) : words.t('noTemperature');
+function cpuFacts(cpu, { words, format }) {
 	const loads = [cpu.load_1m, cpu.load_5m, cpu.load_15m];
-	if (!loads.some(isNumber)) return `${temp}. ${words.t('noLoad')}`;
-	const [load1, load5, load15] = loads.map(format.load);
-	return `${temp}. ${words.t('cpuLoad', { load1, load5, load15 })}`;
+	return [
+		{ name: words.t('temperature'), value: format.temperature(cpu.temperature_c) },
+		{ name: words.t('load'), value: loads.some(isNumber) ? loads.map(format.load).join(' ') : words.t('noData') },
+	];
 }
 
 export function cpuView(model) {
@@ -38,20 +38,23 @@ export function cpuView(model) {
 	return metric(
 		model,
 		{ id: 'sec-cpu', title, figure: format.percent(cpu.usage_pct), level: sectionLevel(model, 'cpu') },
-		h('p', null, cpuText(cpu, model.say)),
+		pairs(cpuFacts(cpu, model.say), words),
 		chartView({ ...spec, lines: [{ series: 'cpu.usage_pct' }] }, model),
 	);
 }
 
 const shareOf = (used, whole) => (isNumber(used) && whole > 0 ? (used / whole) * 100 : null);
 
-function memoryText(memory, { words, format }) {
-	const { used_bytes: used, total_bytes: total, available_bytes: available } = memory;
-	if (![used, total, available].some(isNumber)) return words.t('noData');
-	const swapSizes = [memory.swap_used_bytes, memory.swap_total_bytes];
-	const swap = swapSizes.some(isNumber) ? swapSizes.map(format.size).join(' / ') : words.t('noData');
-	return words.t('memoryUse', { used: format.size(used), total: format.size(total), free: format.size(available), swap });
+function usedOf(used, total, { words, format }) {
+	if (![used, total].some(isNumber)) return words.t('noData');
+	return words.t('usedOf', { used: format.size(used), total: format.size(total) });
 }
+
+const memoryFacts = (memory, say) => [
+	{ name: say.words.t('inUse'), value: usedOf(memory.used_bytes, memory.total_bytes, say) },
+	{ name: say.words.t('available'), value: say.format.size(memory.available_bytes) },
+	{ name: say.words.t('swap'), value: usedOf(memory.swap_used_bytes, memory.swap_total_bytes, say) },
+];
 
 export function memoryView(model) {
 	const { memory } = model.status;
@@ -63,7 +66,7 @@ export function memoryView(model) {
 	return metric(
 		model,
 		{ id: 'sec-memory', title, figure: format.percent(current), level: sectionLevel(model, 'memory') },
-		h('p', null, memoryText(memory, model.say)),
+		pairs(memoryFacts(memory, model.say), words),
 		memory.total_bytes > 0 ? chartView({ ...spec, lines: [{ series: 'memory.used_bytes' }] }, model) : null,
 	);
 }
@@ -124,19 +127,22 @@ function meter(value, level) {
 	return h('span', { class: level ? `meter ${level}` : 'meter', 'aria-hidden': 'true' }, fill);
 }
 
+const diskFacts = (disk, say) => [
+	{ name: say.words.t('inUse'), value: usedOf(disk.used_bytes, disk.total_bytes, say) },
+	{ name: say.words.t('free'), value: say.format.size(disk.available_bytes) },
+	{ name: say.words.t('reading'), value: say.format.byteRate(disk.read_bytes_per_s, `read ${disk.mount}`) },
+	{ name: say.words.t('writing'), value: say.format.byteRate(disk.write_bytes_per_s, `write ${disk.mount}`) },
+];
+
 function diskBody(model, disk, id, level) {
 	const { words, format } = model.say;
-	const sizes = { used: format.size(disk.used_bytes), total: format.size(disk.total_bytes), free: format.size(disk.available_bytes) };
 	// The agent's percentage leaves out the reserved blocks; the chart counts the same way.
 	const whole = (disk.used_bytes ?? 0) + (disk.available_bytes ?? NaN);
 	const spec = { id, title: words.t('diskNamed', { mount: disk.mount }), current: disk.used_pct, format: format.percent, top: 100 };
 	const chart = { ...spec, scale: (bytes) => shareOf(bytes, whole), lines: [{ series: diskSeries(disk.mount) }] };
-	const read = format.byteRate(disk.read_bytes_per_s, `read ${disk.mount}`);
-	const rates = { read, write: format.byteRate(disk.write_bytes_per_s, `write ${disk.mount}`) };
 	return [
-		h('p', null, words.t('diskUse', sizes)),
 		meter(disk.used_pct, level),
-		h('p', null, words.t('diskActivity', rates)),
+		pairs(diskFacts(disk, model.say), words),
 		whole > 0 ? chartView(chart, model) : null,
 	];
 }

@@ -1,29 +1,35 @@
-/* Neutral greys, touch first. Sizes are in rem so that the browser's text size counts. */
+/* The owner's terminal: black, white and red, flat blocks of grey, square corners. Touch first. Sizes are in rem so that the browser's text size counts. */
+
+/* The Latin part of the Nerd Fonts build, cut with pyftsubset: docs/PAGE.md has the command. */
+@font-face {
+	font-family: "JetBrains Mono";
+	src: url(jetbrains-mono-regular.woff2) format("woff2");
+	font-weight: 400;
+	font-display: swap;
+}
 
 @font-face {
-	font-family: Inter;
-	src: url(inter-latin.woff2) format("woff2");
-	font-weight: 100 900;
+	font-family: "JetBrains Mono";
+	src: url(jetbrains-mono-bold.woff2) format("woff2");
+	font-weight: 700;
 	font-display: swap;
 }
 
 /* tests/contrast.test.js measures these pairs in both themes. */
 :root {
 	color-scheme: dark;
-	--page: #0c0c0c;
-	--band: #161616;
-	--fill: #1a1a1a;
-	--hover: #242424;
+	--page: #000000;
+	--band: #131313;
+	--fill: #1c1c1c;
+	--hover: #262626;
 	--on: #3a3a3a;
 	--hairline: #2d2d2d;
-	--edge-line: #454545;
-	--chosen: #8f8f8f;
-	--strong: #fafafa;
+	--strong: #ffffff;
 	--text: #ededed;
 	--weak: #aeaeae;
 	--faint: #8f8f8f;
 	--warn: #f5a04c;
-	--crit: #f98a86;
+	--crit: #ff4d4d;
 	--focus: #a2bcff;
 	--edge: min(1rem, 4.5vw);
 	--bar-height: 4rem;
@@ -34,13 +40,11 @@
 	:root {
 		color-scheme: light;
 		--page: #ffffff;
-		--band: #f7f7f7;
+		--band: #f5f5f5;
 		--fill: #f1f1f1;
 		--hover: #e9e9e9;
 		--on: #dcdcdc;
 		--hairline: #dddddd;
-		--edge-line: #c4c4c4;
-		--chosen: #6b6b6b;
 		--strong: #0d0d0d;
 		--text: #1c1c1c;
 		--weak: #4f4f4f;
@@ -58,21 +62,21 @@ html { scroll-padding: calc(var(--bar-height) + .5rem) 0 calc(var(--period-heigh
 body {
 	background: var(--page);
 	color: var(--text);
-	font: 440 .9375rem/1.375rem Inter, system-ui, sans-serif;
+	font: .875rem/1.375rem "JetBrains Mono", ui-monospace, monospace;
 	-webkit-text-size-adjust: 100%;
 	overflow-wrap: break-word;
 }
 
-h1, h2 { color: var(--strong); font-weight: 560; text-wrap: balance; overflow-wrap: anywhere; }
-h1 { font-size: 1.75rem; line-height: 2.125rem; letter-spacing: -.025em; }
-h2 { font-size: 1rem; line-height: 1.375rem; letter-spacing: -.01em; }
+h1, h2 { color: var(--strong); font-weight: 700; text-wrap: balance; overflow-wrap: anywhere; }
+h1 { font-size: 1.75rem; line-height: 2.125rem; }
+h2 { font-size: 1rem; line-height: 1.375rem; }
 ul { list-style: none; padding: 0; }
 button { font: inherit; color: inherit; }
-b { font-weight: 560; }
+b { font-weight: 700; }
 
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* Where the page puts the focus after a touch on a problem. */
-.metric:focus, .pairs > div:focus { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: .625rem; }
+.metric:focus, .pairs > div:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pairs > div:focus { outline-offset: .375rem; }
 ::selection { background: var(--focus); color: var(--page); }
 
@@ -87,23 +91,19 @@ b { font-weight: 560; }
 .attention { --level: var(--warn); }
 .problem { --level: var(--crit); }
 
-/* Tabular figures only where numbers line up: in Inter they also widen the hyphen of a machine name. */
-.head .value, .legend dd, .pairs dd, td, .axis, .since { font-variant-numeric: tabular-nums; }
-
 /* ---- title bar ---- */
 
 .bar {
 	position: sticky; top: 0; z-index: 2;
-	display: flex; justify-content: center; align-items: center; gap: 1rem;
+	display: flex; align-items: center; gap: 1rem;
 	padding: .625rem var(--edge); background: var(--page);
 }
 .title {
-	min-width: 0; padding: .3125rem 1.25rem .375rem; border-radius: 1.5rem;
-	background: var(--fill); border: 1px solid var(--hairline); text-align: center;
+	min-width: 0;
 }
-.machine-name { color: var(--strong); font-weight: 560; line-height: 1.1875rem; overflow-wrap: anywhere; }
-.state { display: flex; justify-content: center; align-items: center; gap: .375rem; color: var(--weak); font-size: .8125rem; line-height: 1.0625rem; }
-.state .icon { width: .875rem; height: .875rem; }
+.machine-name { color: var(--strong); font-weight: 700; line-height: 1.1875rem; overflow-wrap: anywhere; }
+.state { color: var(--weak); }
+.state .icon { width: .875rem; height: .875rem; margin-right: .375rem; vertical-align: -.125rem; }
 .state.attention { color: var(--level); }
 
 /* ---- the answer ---- */
@@ -114,83 +114,89 @@ b { font-weight: 560; }
 .answer.problem h1 .icon, .answer.attention h1 .icon { color: var(--level); }
 .lead { margin-top: .5rem; color: var(--weak); text-wrap: pretty; }
 
-.ghost span { display: block; height: 7rem; margin: 1.25rem var(--edge) 0; border-radius: .625rem; background: var(--fill); }
+.ghost span { display: block; height: 7rem; margin: 1.25rem var(--edge) 0; background: var(--fill); }
 
-.problems { margin: .875rem var(--edge) 0; background: var(--fill); border-radius: .625rem; }
-.problems li + li { border-top: 1px solid var(--hairline); }
+.problems { display: grid; gap: 2px; margin-top: .875rem; }
+.problems li { background: var(--fill); border-left: 3px solid var(--level); }
 .row {
 	display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; column-gap: .625rem; align-items: start;
 	width: 100%; min-height: 2.75rem; padding: .75rem .875rem; text-align: left;
-	background: none; border: 0; border-radius: .625rem;
+	background: none; border: 0;
 }
 button.row { cursor: pointer; }
 button.row:hover, button.row:active { background: var(--hover); }
 button.row:focus-visible { outline-offset: -3px; }
 .row > span { display: block; min-width: 0; }
 .row .icon { color: var(--level); margin-top: .0625rem; }
-.row .what { color: var(--strong); font-weight: 560; overflow-wrap: anywhere; }
+.row .what { color: var(--strong); font-weight: 700; overflow-wrap: anywhere; }
 .row .since { color: var(--weak); }
 .row .why { grid-column: 2 / -1; overflow-wrap: anywhere; }
 .row b { color: var(--level); }
 
 /* ---- figures ---- */
 
-.metric { padding: 1.375rem 0 0; }
+.metric, .folds > details { background: var(--band); border-left: 3px solid transparent; }
+.metric { margin-top: .5rem; padding: .875rem 0; }
+/* The bar on the left says from afar which block is meant; the sign and the word are in its title. */
+.metric:has(> .attention), .folds > details:has(> summary .attention) { border-color: var(--warn); }
+.metric:has(> .problem), .folds > details:has(> summary .problem) { border-color: var(--crit); }
 .head { display: flex; flex-wrap: wrap; align-items: center; column-gap: .75rem; min-height: 1.625rem; padding: 0 var(--edge); }
 .head h2 { min-width: 0; }
-.head .value { margin-left: auto; font-size: 1.25rem; line-height: 1.625rem; font-weight: 530; color: var(--strong); }
+.head .value { margin-left: auto; font-size: 1.25rem; line-height: 1.625rem; font-weight: 700; color: var(--strong); }
 .head.attention .value, .head.problem .value { color: var(--level); }
 .metric > p { padding: .125rem var(--edge) 0; color: var(--weak); text-wrap: pretty; }
 .note, .coverage { color: var(--weak); }
 .metric > .note { padding-top: .75rem; }
 
-.tag { display: inline-flex; align-items: center; gap: .25rem; color: var(--level); font-size: .8125rem; line-height: 1.125rem; font-weight: 560; }
+.tag { display: inline-flex; align-items: center; gap: .25rem; color: var(--level); font-size: .75rem; line-height: 1.125rem; font-weight: 700; }
 .tag .icon { width: .875rem; height: .875rem; color: var(--level); }
 
-/* Edge to edge on the phone, the way the app sets a block of code inside a conversation. */
-.band { margin-top: .75rem; padding: .625rem var(--edge); background: var(--band); border-block: 1px solid var(--hairline); }
-.plot { display: block; width: 100%; height: 5.5rem; margin: .375rem 0; overflow: visible; }
+.band { margin-top: .625rem; padding: 0 var(--edge); }
+.plot { display: block; width: 100%; height: 4.5rem; margin: .375rem 0; overflow: visible; }
 .line { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .line-1 { stroke: var(--focus); stroke-dasharray: 4 3; }
 .spread { fill: var(--text); opacity: .2; }
-.axis { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .75rem; font-size: .8125rem; line-height: 1.125rem; color: var(--weak); }
-.coverage { margin-top: .25rem; font-size: .8125rem; line-height: 1.125rem; }
+.axis { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .75rem; font-size: .75rem; line-height: 1.125rem; color: var(--weak); }
+.coverage { margin-top: .25rem; font-size: .75rem; line-height: 1.125rem; }
 
-.meter { display: block; height: .25rem; border-radius: .125rem; background: var(--on); overflow: hidden; }
-.meter > span { display: block; height: 100%; border-radius: .125rem; background: var(--text); }
+/* Cells, like a gauge drawn with characters. */
+.meter {
+	display: block; height: .5rem; background: var(--on); overflow: hidden;
+	mask-image: repeating-linear-gradient(90deg, #000 0 .375rem, transparent .375rem .5rem);
+}
+.meter > span { display: block; height: 100%; background: var(--text); }
 .meter.attention > span, .meter.problem > span { background: var(--level); }
 .metric > .meter { margin: .75rem var(--edge) .5rem; }
 
-.legend { display: flex; flex-wrap: wrap; column-gap: 1rem; padding: .375rem var(--edge) 0; }
-.legend > div { flex: 1 1 9rem; }
+.legend { padding: .25rem var(--edge) 0; }
+.legend > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1rem; padding: .125rem 0; }
 .legend dt { color: var(--weak); display: flex; align-items: center; gap: .5rem; }
 .legend dt::before { content: ""; width: 1rem; border-top: 2px solid var(--text); }
 .legend .key-1::before { border-top: 2px dashed var(--focus); }
-.legend dd { font-size: 1rem; font-weight: 530; }
+.legend dd { margin-left: auto; }
 
 .pairs { padding: 0 var(--edge); }
-.pairs > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1rem; padding: .5625rem 0; }
-.pairs > div + div { border-top: 1px solid var(--hairline); }
+.pairs > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1rem; padding: .125rem 0; }
 .pairs dt { color: var(--weak); overflow-wrap: anywhere; }
 .pairs dd { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: .5rem; margin-left: auto; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 .pairs dd > span { min-width: 0; }
-.metric > .pairs { margin-top: .375rem; }
+.metric > .pairs { margin-top: .25rem; }
 
 /* The sensors folded under the hottest of each kind. */
-.more { margin-inline: var(--edge); border-bottom: 0; border-top: 1px solid var(--hairline); }
+.more { margin-inline: var(--edge); }
 .more > * { --edge: 0px; }
 .more > summary { display: flex; gap: .625rem; justify-content: space-between; min-height: max(44px, 2.75rem); color: var(--weak); }
 .stale .more dd { color: var(--faint); }
 
 /* ---- opened on demand ---- */
 
-.folds { margin-top: 1.75rem; border-top: 1px solid var(--hairline); }
-details { border-bottom: 1px solid var(--hairline); }
+.folds { display: grid; gap: 2px; margin-top: .5rem; }
+.folds > details { min-width: 0; }
 details[open] { padding-bottom: .875rem; }
-summary { display: grid; grid-template-columns: fit-content(65%) minmax(0, 1fr) auto; align-items: center; column-gap: .625rem; min-height: 3.5rem; padding: .375rem var(--edge); cursor: pointer; list-style: none; }
+summary { display: grid; grid-template-columns: fit-content(65%) minmax(0, 1fr) auto; align-items: center; column-gap: .625rem; min-height: max(44px, 3rem); padding: .375rem var(--edge); cursor: pointer; list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary:hover { background: var(--fill); }
-summary:focus-visible { outline-offset: -3px; border-radius: .625rem; }
+summary:focus-visible { outline-offset: -3px; }
 .hint { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: .5rem; min-width: 0; color: var(--weak); text-align: right; overflow-wrap: anywhere; }
 .hint > span { min-width: 0; }
 summary > .icon { color: var(--faint); transition: transform .16s ease-out; }
@@ -198,13 +204,13 @@ details[open] > summary > .icon { transform: rotate(90deg); }
 details > .note { padding: 0 var(--edge); }
 
 table { width: calc(100% - 2 * var(--edge)); margin: 0 var(--edge); border-collapse: collapse; }
-th, td { padding: .5625rem 0 .5625rem .75rem; text-align: right; font-weight: 440; vertical-align: top; }
+th, td { padding: .375rem 0 .375rem .75rem; text-align: right; font-weight: 400; vertical-align: top; }
 th:first-child { padding-left: 0; text-align: left; overflow-wrap: anywhere; }
-thead th { color: var(--weak); font-size: .8125rem; line-height: 1.125rem; padding-block: .125rem .375rem; }
+thead th { color: var(--weak); font-size: .75rem; line-height: 1.125rem; padding-block: .125rem .375rem; }
 tbody tr { border-top: 1px solid var(--hairline); }
 th > span, th > small { display: block; }
 td .meter { width: 4rem; max-width: 100%; margin: .3125rem 0 0 auto; }
-small { color: var(--weak); font-size: .8125rem; line-height: 1.125rem; }
+small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 
 /* Old figures: greyer, and the page says how old. */
 .stale .head .value, .stale .legend dd, .stale .pairs dd, .stale td, .stale tbody th, .stale tbody th small { color: var(--faint); }
@@ -216,15 +222,15 @@ small { color: var(--weak); font-size: .8125rem; line-height: 1.125rem; }
 
 .period {
 	position: fixed; z-index: 3; left: var(--edge); right: var(--edge); bottom: calc(.875rem + env(safe-area-inset-bottom));
-	display: grid; grid-template-columns: repeat(auto-fit, minmax(4.4em, 1fr)); min-width: 0; max-width: 30rem; margin: 0 auto; padding: .25rem;
-	background: var(--fill); border: 1px solid var(--edge-line); border-radius: 28px;
+	display: grid; grid-template-columns: repeat(auto-fit, minmax(4.4em, 1fr)); min-width: 0; max-width: 30rem; margin: 0 auto; padding: 0; background: var(--fill); border: 0;
 }
 .period label { position: relative; display: grid; cursor: pointer; }
 .period input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.period span { min-height: max(46px, 1.75em); display: grid; place-items: center; border: 1px solid transparent; border-radius: 23px; color: var(--weak); font-weight: 530; }
+.period span { min-height: max(46px, 1.75em); display: grid; place-items: center; color: var(--weak); font-weight: 700; }
 .period label:hover span { color: var(--strong); }
-.period input:checked + span { background: var(--on); border-color: var(--chosen); color: var(--strong); }
-.period input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* Reverse video, as a terminal marks what is chosen. */
+.period input:checked + span { background: var(--strong); color: var(--page); }
+.period input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* A solid dock under the period control, so that rows do not show through around it. */
 @media not all and (min-width: 56.25em) and (min-height: 31.25em) {
@@ -236,7 +242,7 @@ small { color: var(--weak); font-size: .8125rem; line-height: 1.125rem; }
 }
 
 /* Narrow for its text size, as on a phone with large text: what sits side by side is stacked. */
-@media (max-width: 18em) {
+@media (max-width: 20em) {
 	/* A table row: its name on a line, its figures under it. */
 	tr { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .75rem; padding-block: .25rem; }
 	tr > th:first-child { flex-basis: 100%; }
@@ -261,26 +267,20 @@ small { color: var(--weak); font-size: .8125rem; line-height: 1.125rem; }
 /* ---- wide ---- */
 
 @media (min-width: 56.25em) and (min-height: 31.25em) {
-	:root { --edge: 2rem; }
-	.bar { justify-content: space-between; padding: .75rem max(2rem, calc((100% - 75rem) / 2 + 2rem)); }
-	.title { padding: 0; background: none; border: 0; text-align: left; }
-	.machine-name { font-size: 1.5rem; line-height: 1.875rem; letter-spacing: -.02em; }
-	.state { justify-content: flex-start; font-size: .9375rem; line-height: 1.375rem; }
-	.period { position: static; flex: 0 1 21.25rem; margin: 0; }
+	.bar, .detail { padding-inline: max(2rem, calc((100% - 75rem) / 2 + 2rem)); }
+	.bar { justify-content: space-between; padding-block: .75rem; }
+	.machine-name { font-size: 1.25rem; line-height: 1.625rem; }
+	.period { position: static; flex: 0 1 24rem; margin: 0; }
 	html { scroll-padding-bottom: 1rem; }
-	.detail { padding-bottom: 2rem; }
-	/* The rows are as wide as what is above them; their text starts where the titles do. */
-	.folds { margin-inline: var(--edge); }
-	.folds > details { --edge: 0px; }
-	.band { margin-inline: var(--edge); padding: .625rem .875rem; border: 1px solid var(--hairline); border-radius: .625rem; }
-	.plot { height: 6.5rem; }
-	/* With no padding left, the focus ring goes around the row. */
-	summary:focus-visible { outline-offset: .375rem; }
+	.detail { max-width: none; padding-bottom: 2rem; }
+	.answer { padding-inline: 0; }
+	.plot { height: 6rem; }
 }
 
 @media (min-width: 75em) and (min-height: 31.25em) {
-	.detail { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); align-content: start; }
+	.detail { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); column-gap: .5rem; align-content: start; }
 	.detail > .answer, .detail > .problems, .detail > .ghost { grid-column: 1 / -1; }
-	.main { --edge: 2rem; }
-	.side { --edge: 1rem; padding-right: 1rem; }
+	/* A name and its figure stay close: two rows side by side. */
+	.main .pairs, .main .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 3rem; }
+	.side .plot { height: 3.5rem; }
 }
