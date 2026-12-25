@@ -87,3 +87,6 @@ All notable changes to this project are written here, in the form of
   once and tried again every 5 s.
 - While the clock is not synchronised, `timedated` is asked once a minute and no longer at every
   sample, which kept it running for good.
+- A plugin report holds at most 128 items and 16 sums, and no text over 200 characters.
+- A plugin that keeps naming new figures is reported as failed: 256 ids per plugin, 32 its own and 1024 shared by all, while the agent runs.
+- What a plugin leaves outside its process group (`setsid`) is ended after the sample and logged.

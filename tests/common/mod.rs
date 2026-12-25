@@ -28,6 +28,7 @@ pub fn script(dir: &Path, name: &str, body: &str) {
 }
 
 /// A plugin that prints the phone's report.
+#[allow(dead_code, reason = "not every test file uses every helper")]
 pub fn phone_plugin(dir: &Path) {
     let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/plugin-phone.json");
     script(dir, "phone", &format!("exec cat '{fixture}'"));

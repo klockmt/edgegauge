@@ -1,4 +1,5 @@
 use super::*;
+use crate::plugin_format::{Item, State};
 
 fn parsed(id: &str) -> Report {
     Report::parse(crate::plugins::testing::report(id).as_bytes()).unwrap()
@@ -114,6 +115,62 @@ fn logs_one_short_line_whatever_the_plugin_printed() {
     let detail = &lines[0].detail;
     assert!(detail.starts_with("/p/a: no battery [31m xxx"), "{detail}");
     assert_eq!(detail.chars().count(), "/p/a: ".len() + LOG_CHARS);
+}
+
+/// A report of 100 figures under ids no earlier run used.
+fn churning(run: usize) -> (PathBuf, Ran) {
+    let mut report = parsed("churn");
+    let item = |number| Item {
+        id: format!("r{run}_{number}"),
+        label: report.title.clone(),
+        value: None,
+        state: State::Ok,
+    };
+    report.items = (0..100).map(item).collect();
+    ("/p/churn".into(), Ran::Reported(Ok(report)))
+}
+
+#[test]
+fn fails_the_plugin_that_keeps_naming_new_figures_and_no_other() {
+    let mut ledger = Ledger::default();
+    let mut sample = |run| ledger.settle(vec![churning(run), reported("/p/good", "good")]);
+    assert!(sample(0).0[0].report.is_ok());
+    assert!(sample(1).0[0].report.is_ok());
+    let (answer, lines) = sample(2);
+    assert_eq!(ids(&answer), ["churn", "good"]);
+    assert_eq!(answer[0].report, Err(PluginFailure::Invalid));
+    assert!(answer[1].report.is_ok());
+    assert!(
+        lines[0].detail.contains("a plugin may name 256"),
+        "{lines:?}"
+    );
+    assert_eq!(sample(3).1, []);
+}
+
+#[test]
+fn says_once_that_processes_were_left_behind() {
+    let mut ledger = Ledger::default();
+    assert_eq!(ledger.note_strays(&[]), None);
+    let line = ledger.note_strays(&["sleep".to_owned(), "a\nb".to_owned()]);
+    let line = line.unwrap();
+    assert_eq!(line.event, LEFT);
+    assert!(
+        line.detail.ends_with("process group: sleep, a b"),
+        "{line:?}"
+    );
+    assert_eq!(ledger.note_strays(&["sleep".to_owned()]), None);
+    assert_eq!(ledger.note_strays(&[]), None);
+    assert!(ledger.note_strays(&["sleep".to_owned()]).is_some());
+}
+
+#[tokio::test]
+async fn knows_which_processes_are_stuck() {
+    let mut ledger = Ledger::default();
+    let mut sleep = tokio::process::Command::new("sleep");
+    let child = sleep.arg("60").kill_on_drop(true).spawn().unwrap();
+    let pid = child.id().unwrap();
+    ledger.hold(Path::new("/p/a"), Some(child));
+    assert_eq!(ledger.stuck(), BTreeSet::from([pid]));
 }
 
 #[test]

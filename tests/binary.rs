@@ -205,6 +205,32 @@ fn assert_the_phone_and_a_timeout(status: &Value) {
     );
 }
 
+/// A plugin that leaves a process outside its group and writes its pid to `dir`.
+fn leaking_plugin(dir: &Path) -> PathBuf {
+    let plugins = dir.join("plugins.d");
+    fs::create_dir(&plugins).unwrap();
+    // It ends only once the process leads a group of its own, or the group kill would reach it.
+    let body = format!(
+        "setsid sleep 120 >/dev/null 2>&1 &\n\
+         until [ \"$(cut -d' ' -f5 /proc/$!/stat)\" = $! ]; do sleep 0.01; done\n\
+         echo $! > '{}'",
+        dir.join("escaped.pid").display()
+    );
+    common::script(&plugins, "leak", &body);
+    plugins
+}
+
+#[test]
+fn ends_a_process_that_a_plugin_left_outside_its_group() {
+    let dir = common::fresh_dir("strays");
+    let server = Server::with_plugins("strays-server", &[leaking_plugin(&dir)], &[]);
+    let pid_file = dir.join("escaped.pid");
+    let escaped: u32 = wait_for(|| fs::read_to_string(&pid_file).ok()?.trim().parse().ok());
+    let proc = format!("/proc/{escaped}");
+    wait_for(|| (!Path::new(&proc).exists()).then_some(()));
+    server.stop();
+}
+
 #[test]
 fn prints_its_usage_for_help_and_does_nothing_else() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("help");
