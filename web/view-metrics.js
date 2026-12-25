@@ -1,18 +1,19 @@
 // CPU, memory, network, disks and temperature: the figures that are always open.
 import { h } from './dom.js';
 import { isNumber } from './format.js';
+import { splitSensors } from './sensors.js';
 import { diskSeries } from './series.js';
 import { chartView } from './view-chart.js';
-import { icon, levelTag, levelWord, pairs, sectionLevel } from './view-parts.js';
+import { icon, levelTag, pairs, sectionLevel } from './view-parts.js';
 
+// The sign and its word sit by the title; the figure only takes the level's colour.
 function head(id, title, figure, level, words) {
-	const sign = level ? h('span', { class: 'sr-only' }, `${levelWord(level, words)}: `) : null;
 	return h(
 		'div',
 		{ class: level ? `head ${level}` : 'head' },
 		h('h2', { id: `${id}-title` }, title),
 		levelTag(level, words),
-		figure === null ? null : h('p', { class: 'value' }, level ? icon(level) : null, sign, figure),
+		figure === null ? null : h('p', { class: 'value' }, figure),
 	);
 }
 
@@ -72,9 +73,10 @@ const KINDS = { ethernet: 'kindEthernet', wifi: 'kindWifi', cellular: 'kindCellu
 export const interfaceKind = (kind, words) => words.t(Object.hasOwn(KINDS, kind) ? KINDS[kind] : 'kindOther');
 
 function legend(first, { words, format }) {
-	const entry = (at, name, value) =>
-		h('div', null, h('dt', { class: `key-${at}` }, words.t(name)), h('dd', null, format.bitRate(value)));
-	return h('dl', { class: 'legend' }, entry(0, 'receiving', first.rx_bytes_per_s), entry(1, 'sending', first.tx_bytes_per_s));
+	const entry = (at, name, value, figure) =>
+		h('div', null, h('dt', { class: `key-${at}` }, words.t(name)), h('dd', null, format.bitRate(value, figure)));
+	const received = entry(0, 'receiving', first.rx_bytes_per_s, `rx ${first.name}`);
+	return h('dl', { class: 'legend' }, received, entry(1, 'sending', first.tx_bytes_per_s, `tx ${first.name}`));
 }
 
 function networkChart(model, first) {
@@ -84,12 +86,15 @@ function networkChart(model, first) {
 		{ series: 'network.tx_bytes_per_s', name: words.t('sending') },
 	];
 	const current = first.rx_bytes_per_s ?? first.tx_bytes_per_s;
-	return chartView({ id: 'sec-network', title: words.t('network'), current, format: format.bitRate, lines }, model);
+	// A quiet hour still has a scale of at least 1 kbit/s.
+	const spec = { id: 'sec-network', title: words.t('network'), current, format: format.bitRate, floor: 125 };
+	return chartView({ ...spec, lines }, model);
 }
 
 // The interfaces after the first have no history: their rates as they are.
 function others(rest, { words, format }) {
-	const row = (i) => ({ name: i.name, value: `↓ ${format.bitRate(i.rx_bytes_per_s)}, ↑ ${format.bitRate(i.tx_bytes_per_s)}` });
+	const rate = (i) => `↓ ${format.bitRate(i.rx_bytes_per_s, `rx ${i.name}`)}, ↑ ${format.bitRate(i.tx_bytes_per_s, `tx ${i.name}`)}`;
+	const row = (i) => ({ name: i.name, value: rate(i) });
 	return rest.length ? pairs(rest.map(row), words) : null;
 }
 
@@ -126,7 +131,8 @@ function diskBody(model, disk, id, level) {
 	const whole = (disk.used_bytes ?? 0) + (disk.available_bytes ?? NaN);
 	const spec = { id, title: words.t('diskNamed', { mount: disk.mount }), current: disk.used_pct, format: format.percent, top: 100 };
 	const chart = { ...spec, scale: (bytes) => shareOf(bytes, whole), lines: [{ series: diskSeries(disk.mount) }] };
-	const rates = { read: format.byteRate(disk.read_bytes_per_s), write: format.byteRate(disk.write_bytes_per_s) };
+	const read = format.byteRate(disk.read_bytes_per_s, `read ${disk.mount}`);
+	const rates = { read, write: format.byteRate(disk.write_bytes_per_s, `write ${disk.mount}`) };
 	return [
 		h('p', null, words.t('diskUse', sizes)),
 		meter(disk.used_pct, level),
@@ -154,14 +160,15 @@ export function disksView(model) {
 
 const SENSORS = { cpu: 'sensorCpu', memory: 'sensorMemory', storage: 'sensorStorage', battery: 'sensorBattery', charger: 'sensorCharger' };
 
-// A sensor is named for what it measures; the kernel's name tells apart two of the same kind.
-function sensorRows(sensors, { words, format }) {
-	const alone = (kind) => sensors.filter((s) => s.kind === kind).length === 1;
-	return sensors.map((s) => {
-		const known = Object.hasOwn(SENSORS, s.kind) ? words.t(SENSORS[s.kind]) : null;
-		const name = known === null ? s.name : alone(s.kind) ? known : `${known} (${s.name})`;
-		return { name, value: format.temperature(s.temperature_c) };
-	});
+// The hottest of each kind under that kind's word; the others, folded, under the kernel's names.
+function sensorList(sensors, { words, format }) {
+	const { shown, rest } = splitSensors(sensors);
+	const row = (name, s) => ({ name, value: format.temperature(s.temperature_c) });
+	const named = shown.map((s) => row(words.t(SENSORS[s.kind]), s));
+	const count = words.t(named.length ? 'moreSensors' : 'allSensors', { n: rest.length });
+	const summary = h('summary', null, h('span', null, count), icon('open'));
+	const others = pairs(rest.map((s) => row(s.name, s)), words);
+	return [named.length ? pairs(named, words) : null, rest.length ? h('details', { key: 'more', class: 'more' }, summary, others) : null];
 }
 
 export function temperatureView(model) {
@@ -180,7 +187,7 @@ export function temperatureView(model) {
 	return metric(
 		model,
 		{ id, title, figure, level },
-		pairs(sensorRows(sensors, model.say), words),
+		sensorList(sensors, model.say),
 		chartView({ ...spec, lines: [{ series: 'cpu.temperature_c' }] }, model),
 	);
 }

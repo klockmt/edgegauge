@@ -44,3 +44,6 @@ All notable changes to this project are written here, in the form of
 - Exec plugins: the executables of `plugins.d` run at each sample, together, each in its own process group, for at most 3 s and 64 KiB of output.
 - A guide for writing plugins, in `docs/PLUGINS.md`.
 - The history is kept on disk: four levels up to the configured limit, safe from power cuts.
+- Speeds on the page take the unit that fits them, from kbit/s and kB/s, and keep it through short pauses.
+- The temperatures on the page show the hottest sensor of each kind; the other sensors are folded.
+- The demo has a disk history, so it shows the disk chart.

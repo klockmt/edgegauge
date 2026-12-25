@@ -138,7 +138,7 @@ button.row:focus-visible { outline-offset: -3px; }
 .metric { padding: 1.375rem 0 0; }
 .head { display: flex; flex-wrap: wrap; align-items: center; column-gap: .75rem; min-height: 1.625rem; padding: 0 var(--edge); }
 .head h2 { min-width: 0; }
-.head .value { display: flex; align-items: center; gap: .375rem; margin-left: auto; font-size: 1.25rem; line-height: 1.625rem; font-weight: 530; color: var(--strong); }
+.head .value { margin-left: auto; font-size: 1.25rem; line-height: 1.625rem; font-weight: 530; color: var(--strong); }
 .head.attention .value, .head.problem .value { color: var(--level); }
 .metric > p { padding: .125rem var(--edge) 0; color: var(--weak); text-wrap: pretty; }
 .note, .coverage { color: var(--weak); }
@@ -175,6 +175,12 @@ button.row:focus-visible { outline-offset: -3px; }
 .pairs dd { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: .5rem; margin-left: auto; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 .pairs dd > span { min-width: 0; }
 .metric > .pairs { margin-top: .375rem; }
+
+/* The sensors folded under the hottest of each kind. */
+.more { margin-inline: var(--edge); border-bottom: 0; border-top: 1px solid var(--hairline); }
+.more > * { --edge: 0px; }
+.more > summary { display: flex; gap: .625rem; justify-content: space-between; min-height: max(44px, 2.75rem); color: var(--weak); }
+.stale .more dd { color: var(--faint); }
 
 /* ---- opened on demand ---- */
 
@@ -263,8 +269,13 @@ small { color: var(--weak); font-size: .8125rem; line-height: 1.125rem; }
 	.period { position: static; flex: 0 1 21.25rem; margin: 0; }
 	html { scroll-padding-bottom: 1rem; }
 	.detail { padding-bottom: 2rem; }
+	/* The rows are as wide as what is above them; their text starts where the titles do. */
+	.folds { margin-inline: var(--edge); }
+	.folds > details { --edge: 0px; }
 	.band { margin-inline: var(--edge); padding: .625rem .875rem; border: 1px solid var(--hairline); border-radius: .625rem; }
 	.plot { height: 6.5rem; }
+	/* With no padding left, the focus ring goes around the row. */
+	summary:focus-visible { outline-offset: .375rem; }
 }
 
 @media (min-width: 75em) and (min-height: 31.25em) {

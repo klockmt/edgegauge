@@ -69,7 +69,7 @@ function coverage(lines, model) {
 }
 
 function band(spec, lines, model) {
-	const top = spec.top ?? niceTop(Math.max(...lines.map((l) => l.range.high)));
+	const top = spec.top ?? niceTop(Math.max(spec.floor ?? 0, ...lines.map((l) => l.range.high)));
 	return h(
 		'div',
 		{ key: `${spec.id}-chart`, class: 'band' },
@@ -89,8 +89,8 @@ function recorded(spec, model) {
 }
 
 /**
- * `spec`: `{ id, title, current, format, top?, scale?, lines: [{ series, name? }] }`. A figure that
- * was never read gets no chart at all.
+ * `spec`: `{ id, title, current, format, top?, floor?, scale?, lines: [{ series, name? }] }`. A
+ * figure that was never read gets no chart at all.
  */
 export function chartView(spec, model) {
 	const lines = recorded(spec, model);

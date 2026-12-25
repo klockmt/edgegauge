@@ -151,3 +151,11 @@ test('the parts give the worst level, its word and name and value rows', () => {
 	const rows = pairs([{ name: 'a', value: '1', id: 'row', level: 'problem' }], sayIn('en').words);
 	assert.equal(textOf(rows), 'a 1 Problem');
 });
+
+test('a section with a problem shows its sign once, with the word', () => {
+	const tree = view(fixture('status-problem'));
+	const disk = byId(tree, 'sec-disk-0');
+	const signs = elements(disk).filter((n) => n.attrs.class?.startsWith('icon'));
+	assert.equal(signs.length, 1);
+	assert.equal(textOf(disk).match(/Problem/g).length, 1);
+});
