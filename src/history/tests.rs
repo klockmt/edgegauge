@@ -240,3 +240,4 @@ fn can_be_awaited_from_any_thread() {
 mod crash;
 mod levels;
 mod limit;
+mod sim;
