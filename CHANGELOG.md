@@ -24,3 +24,4 @@ All notable changes to this project are written here, in the form of
 - A guide for development, with who owns which file, in `docs/DEVELOPMENT.md`.
 - The plugin schema states the id and `ttl_s` limits the agent checks.
 - CPU usage, per core too, load and each core's frequency.
+- Memory and swap.
