@@ -204,7 +204,8 @@ that, and at most about 1 MB of answer.
 
 ## Threads
 
-The agent has one thread.
+The agent has one thread for itself and one for file work, made at start and kept: with the service's `TasksMax` used up
+by plugins no other could be made. History questions are answered one at a time.
 
 | Work | Where | Why |
 |---|---|---|
