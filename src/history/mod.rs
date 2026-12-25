@@ -13,6 +13,7 @@
 //!
 //! The file format, recovery and the clock rules are in `docs/HISTORY.md`.
 
+mod admitted;
 mod block;
 mod codec;
 mod memory;
@@ -26,6 +27,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use crate::api::{HistoryInfo, Range, SAMPLE_INTERVAL_S, Series};
 use crate::config::HistorySettings;
 use crate::series::SeriesId;
+use admitted::Admitted;
 use block::{Block, LEVELS};
 use memory::Memory;
 use read::View;
@@ -49,6 +51,7 @@ pub struct History {
     settings: HistorySettings,
     store: Arc<Mutex<Store>>,
     memory: Memory,
+    admitted: Admitted,
     /// After a write failed, no other is tried before this time.
     retry_at: i64,
 }
@@ -95,6 +98,7 @@ impl History {
             settings: settings.clone(),
             store: Arc::new(Mutex::new(store)),
             memory,
+            admitted: Admitted::default(),
             retry_at: i64::MIN,
         })
     }
@@ -103,8 +107,9 @@ impl History {
     /// could not be written; then the sample is kept in memory and written by a later call.
     pub async fn append(&mut self, sample: &Sample) -> io::Result<()> {
         let time = sample.unix_s;
+        let values = self.admitted.only(&sample.values);
         if sample.clock_synchronised != Some(true) {
-            self.memory.hold(time, &sample.values);
+            self.memory.hold(time, &values);
             return Ok(());
         }
         self.memory.unsynced = Block::default();
@@ -113,7 +118,7 @@ impl History {
         } else {
             Ok(())
         };
-        self.memory.record(time, &sample.values);
+        self.memory.record(time, &values);
         let waited = self.memory.pending.span().map(|(first, _)| time - first);
         let next = |w| w + i64::from(SAMPLE_INTERVAL_S) >= LEVELS[0].write_every_s;
         if waited.is_some_and(next) && time >= self.retry_at {

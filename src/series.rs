@@ -50,6 +50,18 @@ pub enum SeriesId {
     Plugin { plugin: String, item: String },
 }
 
+impl SeriesId {
+    /// The mount this is a figure of, if it is one of a disk.
+    pub(crate) fn mount(&self) -> Option<&str> {
+        match self {
+            SeriesId::DiskUsedBytes(mount)
+            | SeriesId::DiskReadBytesPerS(mount)
+            | SeriesId::DiskWriteBytesPerS(mount) => Some(mount),
+            _ => None,
+        }
+    }
+}
+
 /// A text that is not one of the ids above. It does not repeat the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnknownSeries;

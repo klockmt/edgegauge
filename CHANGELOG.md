@@ -108,6 +108,8 @@ All notable changes to this project are written here, in the form of
   The network's history is not affected: its series carry no interface name.
 - A filesystem that a user mounted with FUSE is not listed or measured: its program could name any
   device as its source, and stop the agent by never answering about its size.
+- The history takes 64 mounts while the agent runs, as it already limits what plugins may name:
+  mounts under ever new names pushed out the other figures and filled the memory.
 
 ### Fixed
 
