@@ -50,12 +50,12 @@ pub(super) async fn end_strays(keep: &BTreeSet<u32>) -> Vec<String> {
         if !has_children() {
             break;
         }
-        let strays = children_of(std::process::id());
-        let mut strays = strays.into_iter().filter(|c| !keep.contains(&c.pid));
-        let Some(first) = strays.next() else { break };
-        for stray in std::iter::once(first).chain(strays) {
-            end(stray, &mut ran);
+        let mut strays = children_of(std::process::id());
+        strays.retain(|child| !keep.contains(&child.pid));
+        if strays.is_empty() {
+            break;
         }
+        strays.into_iter().for_each(|stray| end(stray, &mut ran));
         tokio::time::sleep(BETWEEN).await;
     }
     ran.into_values().collect()
