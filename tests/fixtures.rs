@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use edgegauge::api::{HistoryAnswer, Period, State, Status};
+use edgegauge::api::{BlockDevices, HistoryAnswer, Period, State, Status};
 use edgegauge::plugin_format::Report;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -118,6 +118,9 @@ fn every_other_fixture_parses_as_what_its_name_says() {
         } else if name.starts_with("plugin-") {
             let report: Report = round_trip(&name);
             assert_eq!(report.check(), Ok(()), "{name}");
+        } else if name == "block-devices.json" {
+            let blocks: BlockDevices = round_trip(&name);
+            assert!(blocks.devices.is_some(), "{name}");
         } else {
             let periods = Period::ALL.map(|p| format!("history-{}.json", p.name()));
             assert!(periods.contains(&name), "{name}: not a kind of fixture");

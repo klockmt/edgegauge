@@ -35,6 +35,10 @@ impl Source for FakeSource {
     async fn capabilities(&self) -> Capabilities {
         Capabilities::new(Vec::new(), None, false)
     }
+
+    async fn block_devices(&self) -> BlockDevices {
+        BlockDevices::new(None)
+    }
 }
 
 fn app(has_history: bool) -> (Router, Arc<FakeSource>) {
@@ -94,8 +98,16 @@ async fn answers_every_api_route_from_the_source() {
     );
     let capabilities = json(&fetch("/api/v1/capabilities").await);
     assert_eq!(capabilities["schema"], "edgegauge.capabilities/v1");
+    let blocks = json(&fetch("/api/v1/block-devices").await);
+    assert_eq!(blocks["schema"], "edgegauge.block-devices/v1");
     let schema = json(&fetch("/api/v1/schema").await);
-    for name in ["capabilities", "history", "plugin", "status"] {
+    for name in [
+        "block-devices",
+        "capabilities",
+        "history",
+        "plugin",
+        "status",
+    ] {
         assert!(schema[name]["$schema"].is_string(), "{name}");
     }
     let healthz = fetch("/healthz").await;

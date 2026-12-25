@@ -1,0 +1,137 @@
+{
+  "schema": "edgegauge.block-devices/v1",
+  "devices": [
+    {
+      "name": "sda",
+      "kind": "disk",
+      "size_bytes": 16777216,
+      "mounts": [],
+      "swap": false,
+      "children": [
+        {
+          "name": "sda1",
+          "kind": "part",
+          "size_bytes": 8388608,
+          "mounts": [],
+          "swap": false,
+          "children": []
+        },
+        {
+          "name": "sda2",
+          "kind": "part",
+          "size_bytes": 1048576,
+          "mounts": [],
+          "swap": false,
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "sdb",
+      "kind": "disk",
+      "size_bytes": 126808909414,
+      "mounts": [],
+      "swap": false,
+      "children": [
+        {
+          "name": "sdb1",
+          "kind": "part",
+          "size_bytes": 8192,
+          "mounts": [],
+          "swap": false,
+          "children": []
+        },
+        {
+          "name": "sdb2",
+          "kind": "part",
+          "size_bytes": 33554432,
+          "mounts": [],
+          "swap": false,
+          "children": []
+        },
+        {
+          "name": "sdb3",
+          "kind": "part",
+          "size_bytes": 8388608,
+          "mounts": [],
+          "swap": false,
+          "children": []
+        },
+        {
+          "name": "sdb4",
+          "kind": "part",
+          "size_bytes": 1048576,
+          "mounts": [],
+          "swap": false,
+          "children": []
+        },
+        {
+          "name": "sdb10",
+          "kind": "part",
+          "size_bytes": 16777216,
+          "mounts": [],
+          "swap": false,
+          "children": []
+        },
+        {
+          "name": "sdb11",
+          "kind": "part",
+          "size_bytes": 1073741824,
+          "mounts": [
+            "/boot"
+          ],
+          "swap": false,
+          "children": []
+        },
+        {
+          "name": "sdb12",
+          "kind": "part",
+          "size_bytes": 5368709120,
+          "mounts": [],
+          "swap": false,
+          "children": [
+            {
+              "name": "usr",
+              "kind": "crypt",
+              "size_bytes": 872415232,
+              "mounts": [
+                "/usr"
+              ],
+              "swap": false,
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "sdb13",
+          "kind": "part",
+          "size_bytes": 103293963468,
+          "mounts": [],
+          "swap": false,
+          "children": [
+            {
+              "name": "root",
+              "kind": "crypt",
+              "size_bytes": 103277186252,
+              "mounts": [
+                "/",
+                "/home",
+                "/var/log"
+              ],
+              "swap": false,
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "zram0",
+      "kind": "disk",
+      "size_bytes": 1825361100,
+      "mounts": [],
+      "swap": true,
+      "children": []
+    }
+  ]
+}

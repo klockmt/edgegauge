@@ -380,6 +380,13 @@ impl HistoryAnswer {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum BlockDevicesSchema {
+    #[default]
+    #[serde(rename = "edgegauge.block-devices/v1")]
+    V1,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum CapabilitiesSchema {
     #[default]
     #[serde(rename = "edgegauge.capabilities/v1")]
@@ -399,6 +406,36 @@ pub struct HistoryInfo {
     pub used_bytes: Option<u64>,
     /// The time of the oldest point kept; `null` while nothing is recorded.
     pub oldest_unix_s: Option<i64>,
+}
+
+/// `GET /api/v1/block-devices`: the disks, their partitions and what is made of them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BlockDevices {
+    pub schema: BlockDevicesSchema,
+    pub devices: Option<Vec<BlockDevice>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BlockDevice {
+    /// The kernel's name, or the mapping's own.
+    pub name: String,
+    /// As `lsblk` says it: `disk`, `part`, `crypt`, `lvm`, `loop`, `rom`, `raid1`...
+    pub kind: String,
+    pub size_bytes: u64,
+    /// The shortest path first.
+    pub mounts: Vec<String>,
+    /// Swap is in use on it.
+    pub swap: bool,
+    pub children: Vec<BlockDevice>,
+}
+
+impl BlockDevices {
+    pub fn new(devices: Option<Vec<BlockDevice>>) -> BlockDevices {
+        BlockDevices {
+            schema: BlockDevicesSchema::V1,
+            devices,
+        }
+    }
 }
 
 /// `GET /api/v1/capabilities`: what this agent can be asked.

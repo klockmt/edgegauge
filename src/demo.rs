@@ -8,7 +8,9 @@ use std::path::Path;
 use serde::de::DeserializeOwned;
 
 use crate::agent::Moment;
-use crate::api::{Capabilities, HistoryAnswer, HistoryInfo, Period, Range, Series, Status};
+use crate::api::{
+    BlockDevices, Capabilities, HistoryAnswer, HistoryInfo, Period, Range, Series, Status,
+};
 use crate::collect::Reading;
 use crate::config::MAX_HISTORY_BYTES;
 use crate::query::{HistoryQuery, Span};
@@ -21,6 +23,7 @@ pub struct Demo {
     /// The status's figures by series: where each curve has to end.
     figures: HashMap<SeriesId, f64>,
     histories: Vec<(Period, HistoryAnswer)>,
+    blocks: BlockDevices,
 }
 
 /// A fixture that could not be read.
@@ -52,6 +55,7 @@ impl Demo {
         Ok(Demo {
             figures: figures(&status),
             status,
+            blocks: read(dir, "block-devices.json")?,
             histories: Period::ALL
                 .map(history)
                 .into_iter()
@@ -143,6 +147,10 @@ impl Source for Demo {
             oldest_unix_s: None,
         };
         Capabilities::new(series, Some(history), self.status.containers.is_some())
+    }
+
+    async fn block_devices(&self) -> BlockDevices {
+        self.blocks.clone()
     }
 }
 

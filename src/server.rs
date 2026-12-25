@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 
-use crate::api::{Capabilities, HistoryAnswer, Status};
+use crate::api::{BlockDevices, Capabilities, HistoryAnswer, Status};
 use crate::query::HistoryQuery;
 pub use hosts::AllowedHosts;
 
@@ -31,6 +31,7 @@ pub trait Source: Send + Sync + 'static {
     /// `None`: there is no history to ask.
     fn history(&self, query: HistoryQuery) -> impl Future<Output = Option<HistoryAnswer>> + Send;
     fn capabilities(&self) -> impl Future<Output = Capabilities> + Send;
+    fn block_devices(&self) -> impl Future<Output = BlockDevices> + Send;
 }
 
 /// Every route of the agent.
@@ -39,6 +40,7 @@ pub fn router<S: Source>(source: Arc<S>, hosts: AllowedHosts) -> Router {
         .route("/api/v1/status", get(status::<S>))
         .route("/api/v1/history", get(history::<S>))
         .route("/api/v1/capabilities", get(capabilities::<S>))
+        .route("/api/v1/block-devices", get(block_devices::<S>))
         .route("/api/v1/schema", get(schema))
         .route("/healthz", get(healthz))
         .fallback(asset)
@@ -84,6 +86,10 @@ async fn status<S: Source>(State(source): State<Arc<S>>) -> Json<Status> {
 
 async fn capabilities<S: Source>(State(source): State<Arc<S>>) -> Json<Capabilities> {
     Json(source.capabilities().await)
+}
+
+async fn block_devices<S: Source>(State(source): State<Arc<S>>) -> Json<BlockDevices> {
+    Json(source.block_devices().await)
 }
 
 type Pairs = Result<Query<Vec<(String, String)>>, QueryRejection>;

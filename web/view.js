@@ -1,6 +1,6 @@
 // The machine's detail, in the order of importance: the answer, the problems, the figures, the rest.
 import { h } from './dom.js';
-import { containersFold, coresFold, pluginFolds, processesFold, systemFold } from './view-folds.js';
+import { containersFold, coresFold, partitionsFold, pluginFolds, processesFold, systemFold } from './view-folds.js';
 import { cpuView, disksView, memoryView, networkView, temperatureView } from './view-metrics.js';
 import { answerView, loadingView, problemsView } from './view-top.js';
 
@@ -12,6 +12,7 @@ function columns(model) {
 		'div',
 		{ key: 'side', class: 'side' },
 		disksView(model),
+		h('div', { key: 'partitions', class: 'folds' }, partitionsFold(model)),
 		temperatureView(model),
 		h('div', { key: 'folds', class: 'folds' }, folds),
 	);

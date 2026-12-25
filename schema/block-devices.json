@@ -1,0 +1,75 @@
+{
+  "$defs": {
+    "BlockDevice": {
+      "properties": {
+        "children": {
+          "items": {
+            "$ref": "#/$defs/BlockDevice"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "description": "As `lsblk` says it: `disk`, `part`, `crypt`, `lvm`, `loop`, `rom`, `raid1`...",
+          "type": "string"
+        },
+        "mounts": {
+          "description": "The shortest path first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The kernel's name, or the mapping's own.",
+          "type": "string"
+        },
+        "size_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "swap": {
+          "description": "Swap is in use on it.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "size_bytes",
+        "mounts",
+        "swap",
+        "children"
+      ],
+      "type": "object"
+    },
+    "BlockDevicesSchema": {
+      "enum": [
+        "edgegauge.block-devices/v1"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/block-devices`: the disks, their partitions and what is made of them.",
+  "properties": {
+    "devices": {
+      "items": {
+        "$ref": "#/$defs/BlockDevice"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "schema": {
+      "$ref": "#/$defs/BlockDevicesSchema"
+    }
+  },
+  "required": [
+    "schema",
+    "devices"
+  ],
+  "title": "BlockDevices",
+  "type": "object"
+}

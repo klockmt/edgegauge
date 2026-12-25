@@ -1,6 +1,7 @@
-// What is opened on demand: cores, processes, containers, each plugin and the system.
+// What is opened on demand: cores, partitions, processes, containers, each plugin and the system.
 import { h } from './dom.js';
 import { isNumber } from './format.js';
+import { branches } from './partitions.js';
 import { failureText, pluginTitle, valueText } from './problems.js';
 import { icon, levelTag, pairs, sectionLevel, worst } from './view-parts.js';
 import { interfaceKind } from './view-metrics.js';
@@ -21,11 +22,11 @@ function fold(model, { id, title, hint, level = null }, ...body) {
 }
 
 /** `heads` name the columns; the first cell of each row names it. */
-function table(heads, rows) {
+function table(heads, rows, name = null) {
 	const cell = (content, at) => h(at ? 'td' : 'th', at ? null : { scope: 'row' }, content);
 	return h(
 		'table',
-		null,
+		{ class: name },
 		h('thead', null, h('tr', null, heads.map((name) => h('th', { scope: 'col' }, name)))),
 		h('tbody', null, rows.map((cells) => h('tr', null, cells.map(cell)))),
 	);
@@ -35,6 +36,34 @@ const twoLines = (main, small) => [h('span', null, main), h('small', null, small
 
 const bar = (value) =>
 	h('span', { class: 'meter', 'aria-hidden': 'true' }, h('span', { width: `${isNumber(value) ? Math.min(Math.max(value, 0), 100) : 0}%` }));
+
+// How full it is stands beside the mount that the agent measured.
+function mountsOf(device, status, { words, format }) {
+	const disk = (mount) => (status.disks ?? []).find((d) => d.mount === mount);
+	const text = (mount) => (disk(mount) ? `${mount} ${format.percent(disk(mount).used_pct)}` : mount);
+	return [...device.mounts.map(text), device.swap ? words.t('swap') : null].filter(Boolean);
+}
+
+function partitionRows(model) {
+	const { format } = model.say;
+	const line = (text) => h('span', null, text);
+	return branches(model.partitions.devices).map((d) => [
+		[h('span', { class: 'lead', 'aria-hidden': 'true' }, d.lead), d.name],
+		format.size(d.size_bytes),
+		d.kind,
+		mountsOf(d, model.status, model.say).map(line),
+	]);
+}
+
+/** Every disk and partition, as `lsblk` lists them; asked for once it is opened. */
+export function partitionsFold(model) {
+	const { words } = model.say;
+	const { state, devices } = model.partitions;
+	const waiting = { loading: 'partitionsLoading', failed: 'partitionsFailed', ok: 'noData' };
+	const heads = ['device', 'size', 'kind', 'mountedOn'].map((key) => words.t(key));
+	const body = devices ? table(heads, partitionRows(model), 'tree') : h('p', { class: 'note' }, words.t(waiting[state]));
+	return fold(model, { id: 'sec-partitions', title: words.t('partitions'), hint: '' }, body);
+}
 
 export function coresFold(model) {
 	const { words, format } = model.say;

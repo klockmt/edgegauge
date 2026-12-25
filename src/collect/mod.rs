@@ -7,6 +7,7 @@
 //!   collector for the 10 s samples and another for the page's 1 s polls.
 //! - The future must be `Send`, and the call must end well within the sample interval.
 
+pub mod blocks;
 mod bus;
 mod clock;
 mod cpu;

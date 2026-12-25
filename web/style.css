@@ -232,6 +232,14 @@ th:first-child { padding-left: 0; text-align: left; overflow-wrap: anywhere; }
 thead th { color: var(--weak); font-size: .75rem; line-height: 1.125rem; padding-block: .125rem .375rem; }
 tbody tr { border-top: 1px solid var(--hairline); }
 th > span, th > small { display: block; }
+/* The disks as `lsblk` draws them: rows close enough for the lines of the tree to meet. */
+.tree { font-size: .75rem; line-height: 1rem; }
+.tree tbody :is(tr, th, td) { padding-block: 0; border: 0; }
+.tree tbody th { white-space: pre; overflow-wrap: normal; }
+.tree .lead { display: inline; color: var(--faint); }
+.tree td { white-space: nowrap; }
+.tree tr > :last-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.tree td > span { display: block; }
 td .meter { width: 4rem; max-width: 100%; margin: .3125rem 0 0 auto; }
 small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 
@@ -297,6 +305,7 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 	.main > :nth-child(n + 3), .side > :nth-child(n + 2), .period { animation-delay: .24s; }
 	.folds > * { animation-delay: .32s; }
 	.main > .folds > * { animation-delay: .12s; }
+	.side > .folds:not(:last-child) > * { animation-delay: .2s; }
 	/* The cells of a gauge light or go out one after the other. */
 	.meter > span { transition: width .6s cubic-bezier(.2, .7, .2, 1); }
 	.period span { transition: color .2s; }
