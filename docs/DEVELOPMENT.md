@@ -25,8 +25,9 @@ RUSTFLAGS="--remap-path-prefix=$HOME=/build" cargo build --release
 ```
 
 In the demo, a `period` query answers the fixture of that period moved to end now; a `from`/`to`
-query, and the states `first-run` and `nulls`, answer gaps. The history fixtures belong to the `ok`
-figures whatever the state.
+query, and the states `first-run` and `nulls`, answer gaps. There is one set of history fixtures:
+each curve is moved to end at the figure of the chosen state, and a series with no figure there
+answers gaps.
 
 ## Who owns which file
 

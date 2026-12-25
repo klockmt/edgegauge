@@ -25,3 +25,4 @@ All notable changes to this project are written here, in the form of
 - The plugin schema states the id and `ttl_s` limits the agent checks.
 - Daily sums are read from the history once and then follow each sample, not read again every 10 s.
 - `--help` after any command prints the usage; `schema --help` no longer writes a `--help` directory.
+- In the demo each curve ends at the figure of the chosen state.
