@@ -10,25 +10,21 @@ use axum::http::header;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AllowedHosts {
     address: IpAddr,
-    short_name: Option<String>,
 }
 
 impl AllowedHosts {
-    /// The listen address, the machine's short host name and names under `.ts.net`; the localhost
-    /// forms only when the address is a loopback one. The port is not checked.
+    /// The listen address, any name without a dot and names under `.ts.net`; the localhost forms
+    /// only when the address is a loopback one. The port is not checked. No site on the internet
+    /// has a name without a dot, and the machine's name in the tailnet need not be the kernel's.
     ///
     /// ```
     /// # use edgegauge::server::AllowedHosts;
-    /// let hosts = AllowedHosts::new("127.0.0.1".parse().unwrap(), Some("phone.lan"));
+    /// let hosts = AllowedHosts::new("127.0.0.1".parse().unwrap());
     /// assert!(hosts.allows("localhost:8470") && hosts.allows("phone"));
     /// assert!(!hosts.allows("example.com"));
     /// ```
-    pub fn new(address: IpAddr, hostname: Option<&str>) -> AllowedHosts {
-        let short = |name: &str| name.trim().split('.').next().map(str::to_ascii_lowercase);
-        AllowedHosts {
-            address,
-            short_name: hostname.and_then(short).filter(|name| !name.is_empty()),
-        }
+    pub fn new(address: IpAddr) -> AllowedHosts {
+        AllowedHosts { address }
     }
 
     /// Whether this value of a `Host` header is one of the names.
@@ -41,8 +37,10 @@ impl AllowedHosts {
         if let Ok(ip) = name.parse::<IpAddr>() {
             return ip == self.address || (local && ip.is_loopback());
         }
-        let own = self.short_name.as_ref() == Some(&name);
-        own || is_tailnet_name(&name) || (local && name == "localhost")
+        if name == "localhost" {
+            return local;
+        }
+        is_label(&name) || is_tailnet_name(&name)
     }
 
     /// One `Host` header with an allowed name, and the same for the name in an absolute URL.
@@ -77,10 +75,13 @@ fn without_port(host: &str) -> Option<&str> {
         .then_some(name)
 }
 
+fn is_label(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 fn is_tailnet_name(name: &str) -> bool {
-    let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
     name.strip_suffix(".ts.net")
-        .is_some_and(|rest| rest.split('.').all(label))
+        .is_some_and(|rest| rest.split('.').all(is_label))
 }
 
 #[cfg(test)]
@@ -88,7 +89,7 @@ mod tests {
     use super::*;
 
     fn hosts(address: &str) -> AllowedHosts {
-        AllowedHosts::new(address.parse().unwrap(), Some("Moto.example"))
+        AllowedHosts::new(address.parse().unwrap())
     }
 
     #[test]
@@ -100,6 +101,8 @@ mod tests {
             "moto",
             "MOTO:1",
             "moto.tail1.ts.net.",
+            // The name in the tailnet, which need not be the kernel's (Moto G60, 2026-12-25).
+            "motorola-hanoip:8470",
         ] {
             assert!(tailnet.allows(host), "{host}");
         }
@@ -128,6 +131,7 @@ mod tests {
             "x.ts.net.evil.com",
             "100.64.0.8",
             "moto:x",
+            "mo/to",
             "moto:1:2",
             "[moto]",
             "[fd7a::1",
@@ -153,11 +157,5 @@ mod tests {
         assert!(!tailnet.accepts(&request("/", &[])));
         assert!(!tailnet.accepts(&request("/", &["moto", "moto"])));
         assert!(!tailnet.accepts(&request("http://evil.com/", &["moto"])));
-    }
-
-    #[test]
-    fn ignores_an_empty_host_name() {
-        let none = AllowedHosts::new("100.64.0.7".parse().unwrap(), Some("\n"));
-        assert!(!none.allows(""));
     }
 }

@@ -16,7 +16,8 @@ All notable changes to this project are written here, in the form of
 - The figures of a sample under their series ids.
 - Daily sums of plugin figures: energy and time above a limit, per local day.
 - JSON Schemas of the API and the plugin format in `schema/`, written by `edgegauge schema`.
-- The server: the API and the embedded page, `GET` and `HEAD` only, for the machine's own names.
+- The server: the API and the embedded page, `GET` and `HEAD` only, for names no
+  site on the internet can have.
 - The agent samples every 10 s, keeps the latest figures and answers the server from them.
 - Made-up figures of every situation in `fixtures/`.
 - Answers from the fixtures, for building the page without a machine.
@@ -86,6 +87,7 @@ All notable changes to this project are written here, in the form of
 
 ### Fixed
 
+- The page opens by the machine's name in the tailnet when it is not the kernel's host name.
 - A history request while plugins held all the service's tasks ended the agent: the thread that
   reads the files is now made at start and kept.
 - A port taken by another program no longer ends the agent, and with it the sampling: it is said

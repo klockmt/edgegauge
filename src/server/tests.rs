@@ -42,7 +42,7 @@ fn app(has_history: bool) -> (Router, Arc<FakeSource>) {
         has_history,
         asked: Mutex::new(None),
     });
-    let hosts = AllowedHosts::new("127.0.0.1".parse().unwrap(), None);
+    let hosts = AllowedHosts::new("127.0.0.1".parse().unwrap());
     (router(source.clone(), hosts), source)
 }
 

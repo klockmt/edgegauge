@@ -44,7 +44,6 @@ impl Addresses for FakeTailnet {
 fn service() -> Service<FakeSource> {
     Service {
         source: Arc::new(FakeSource),
-        hostname: Some("moto".to_owned()),
         gate: Gate::new(connections::LIMITS),
     }
 }

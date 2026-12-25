@@ -48,7 +48,7 @@ async fn status_after_two_samples(label: &str, synchronised: bool) -> Value {
 }
 
 async fn status(agent: Arc<Agent>) -> Value {
-    let hosts = AllowedHosts::new(Ipv4Addr::LOCALHOST.into(), None);
+    let hosts = AllowedHosts::new(Ipv4Addr::LOCALHOST.into());
     let request = Request::get("/api/v1/status")
         .header("host", "localhost")
         .body(Body::empty())

@@ -66,13 +66,8 @@ async fn run_agent(door: Door, config: Config) -> io::Result<()> {
 async fn answer<S: Source>(door: Door, source: Arc<S>) -> io::Result<()> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
     let gate = Gate::new(connections::LIMITS);
-    let service = Service {
-        source,
-        hostname,
-        gate,
-    };
+    let service = Service { source, gate };
     tokio::select! {
         served = door.answer(service) => served,
         _ = terminate.recv() => Ok(()),
