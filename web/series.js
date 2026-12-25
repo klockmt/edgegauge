@@ -17,15 +17,16 @@ const askable = (subject) => {
 	return bytes >= 1 && bytes <= 255 && !/\p{Cc}/u.test(subject);
 };
 
-export const diskSeries = (mount) => `disks.used_bytes:${mount}`;
+/** What a disk reads and what it writes. */
+export const diskSeries = (mount) => ['read', 'write'].map((way) => `disks.${way}_bytes_per_s:${mount}`);
 
 /**
  * The series of the charts this machine has.
- * @example wantedSeries({ disks: [{ mount: '/' }] }).at(-1) // 'disks.used_bytes:/'
+ * @example wantedSeries({ disks: [{ mount: '/' }] }).at(-1) // 'disks.write_bytes_per_s:/'
  */
 export function wantedSeries(status) {
 	const mounts = (status.disks ?? []).map((d) => d.mount).filter(askable);
-	return FIXED.concat(mounts.map(diskSeries));
+	return FIXED.concat(mounts.flatMap(diskSeries));
 }
 
 /** One URL for each 16 series. */

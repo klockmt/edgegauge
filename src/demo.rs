@@ -194,6 +194,7 @@ mod tests {
             let demo = demo(state);
             let status = demo.status().await;
             let interface = &status.network.as_ref().unwrap()[0];
+            let disk = &status.disks.as_ref().unwrap()[0];
             let figures = [
                 ("cpu.usage_pct", status.cpu.usage_pct),
                 ("cpu.temperature_c", status.cpu.temperature_c),
@@ -203,12 +204,9 @@ mod tests {
                 ),
                 ("network.rx_bytes_per_s", interface.rx_bytes_per_s),
                 ("network.tx_bytes_per_s", interface.tx_bytes_per_s),
-                (
-                    "disks.used_bytes:/",
-                    status.disks.as_ref().unwrap()[0]
-                        .used_bytes
-                        .map(|b| b as f64),
-                ),
+                ("disks.used_bytes:/", disk.used_bytes.map(|b| b as f64)),
+                ("disks.read_bytes_per_s:/", disk.read_bytes_per_s),
+                ("disks.write_bytes_per_s:/", disk.write_bytes_per_s),
             ];
             for (id, figure) in figures {
                 for period in Period::ALL {
@@ -251,7 +249,7 @@ mod tests {
         assert!((problem.time.unix_s - Moment::now().unix_s()).abs() <= 1);
         let capabilities = demo("attention").capabilities().await;
         assert!(capabilities.containers);
-        assert_eq!(capabilities.series.len(), 6);
+        assert_eq!(capabilities.series.len(), 8);
     }
 
     #[test]

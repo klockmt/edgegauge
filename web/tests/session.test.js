@@ -54,7 +54,7 @@ test('draws before the first answer, then asks the history of the disks it was t
 	assert.equal(page.drawn[0].status, null);
 	assert.equal(page.session.state.status.machine.name, 'moto-g60');
 	assert.equal(page.history.asked[0].period, '1h');
-	assert.ok(page.history.asked[0].ids.includes('disks.used_bytes:/'));
+	assert.ok(page.history.asked[0].ids.includes('disks.read_bytes_per_s:/'));
 });
 
 test('once the first history is there the other periods are asked for, one time only', async () => {

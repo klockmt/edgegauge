@@ -71,11 +71,17 @@ const KINDS = { ethernet: 'kindEthernet', wifi: 'kindWifi', cellular: 'kindCellu
 
 export const interfaceKind = (kind, words) => words.t(Object.hasOwn(KINDS, kind) ? KINDS[kind] : 'kindOther');
 
-function legend(first, { words, format }) {
-	const entry = (at, name, value, figure) =>
-		h('div', null, h('dt', { class: `key-${at}` }, words.t(name)), h('dd', null, format.bitRate(value, figure)));
-	const received = entry(0, 'receiving', first.rx_bytes_per_s, `rx ${first.name}`);
-	return h('dl', { class: 'legend' }, received, entry(1, 'sending', first.tx_bytes_per_s, `tx ${first.name}`));
+// The key of a mirrored chart: what rises and what hangs, each `{ name, value }` as it is now.
+function legend(...ways) {
+	const entry = ({ name, value }, at) => h('div', null, h('dt', { class: `key-${at}` }, name), h('dd', null, value));
+	return h('dl', { class: 'legend' }, ways.map(entry));
+}
+
+function networkLegend(first, { words, format }) {
+	return legend(
+		{ name: words.t('receiving'), value: format.bitRate(first.rx_bytes_per_s, `rx ${first.name}`) },
+		{ name: words.t('sending'), value: format.bitRate(first.tx_bytes_per_s, `tx ${first.name}`) },
+	);
 }
 
 function networkChart(model, first) {
@@ -112,7 +118,7 @@ export function networkView(model) {
 		model,
 		{ id, title, figure: null, level },
 		h('p', null, `${interfaceKind(first.kind, words)}, ${first.name}`),
-		legend(first, model.say),
+		networkLegend(first, model.say),
 		networkChart(model, first),
 		others(rest, model.say),
 	);
@@ -126,20 +132,31 @@ function meter(value, level) {
 const diskFacts = (disk, say) => [
 	{ name: say.words.t('inUse'), value: usedOf(disk.used_bytes, disk.total_bytes, say) },
 	{ name: say.words.t('free'), value: say.format.size(disk.available_bytes) },
-	{ name: say.words.t('reading'), value: say.format.byteRate(disk.read_bytes_per_s, `read ${disk.mount}`) },
-	{ name: say.words.t('writing'), value: say.format.byteRate(disk.write_bytes_per_s, `write ${disk.mount}`) },
 ];
 
-function diskBody(model, disk, id, level) {
+function diskLegend(disk, { words, format }) {
+	return legend(
+		{ name: words.t('reading'), value: format.byteRate(disk.read_bytes_per_s, `read ${disk.mount}`) },
+		{ name: words.t('writing'), value: format.byteRate(disk.write_bytes_per_s, `write ${disk.mount}`) },
+	);
+}
+
+function diskChart(model, disk, id) {
 	const { words, format } = model.say;
-	// The agent's percentage leaves out the reserved blocks; the chart counts the same way.
-	const whole = (disk.used_bytes ?? 0) + (disk.available_bytes ?? NaN);
-	const spec = { id, title: words.t('diskNamed', { mount: disk.mount }), current: disk.used_pct, format: format.percent, top: 100, guide: format.percent };
-	const chart = { ...spec, scale: (bytes) => shareOf(bytes, whole), lines: [{ series: diskSeries(disk.mount) }] };
+	const names = [words.t('reading'), words.t('writing')];
+	const lines = diskSeries(disk.mount).map((series, at) => ({ series, name: names[at] }));
+	const current = disk.read_bytes_per_s ?? disk.write_bytes_per_s;
+	const title = words.t('diskNamed', { mount: disk.mount });
+	// A quiet hour still has a scale of at least 1 kB/s.
+	return chartView({ id, title, current, format: format.byteRate, floor: 1000, mirrored: true, lines }, model);
+}
+
+function diskBody(model, disk, id, level) {
 	return [
 		meter(disk.used_pct, level),
-		pairs(diskFacts(disk, model.say), words),
-		whole > 0 ? chartView(chart, model) : null,
+		pairs(diskFacts(disk, model.say), model.say.words),
+		diskLegend(disk, model.say),
+		diskChart(model, disk, id),
 	];
 }
 

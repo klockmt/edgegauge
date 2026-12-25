@@ -177,8 +177,8 @@ button.row:focus-visible { outline-offset: -3px; }
 .line-1 { stroke: var(--focus); }
 .spread { stroke: var(--lit); stroke-width: .6; opacity: .35; }
 /* Green says all is well: a block with a problem has its line in the colour of the problem. */
-.metric:has(> .attention) :is(.line-0, .spread) { stroke: var(--warn); }
-.metric:has(> .problem) :is(.line-0, .spread) { stroke: var(--crit); }
+.metric:has(> .attention):not(:has(.legend)) :is(.line-0, .spread) { stroke: var(--warn); }
+.metric:has(> .problem):not(:has(.legend)) :is(.line-0, .spread) { stroke: var(--crit); }
 .axis { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .75rem; font-size: .75rem; line-height: 1.125rem; color: var(--weak); }
 .coverage { margin-top: .25rem; font-size: .75rem; line-height: 1.125rem; }
 

@@ -43,7 +43,7 @@ function guidesView(spec, columns) {
 }
 
 function drawing(spec, lines, top, model) {
-	const band = lines.length === 1 && model.history.step >= BAND_FROM_STEP_S;
+	const band = !spec.mirrored && model.history.step >= BAND_FROM_STEP_S;
 	const columns = columnsFor(model.plotWidths.get(spec.id));
 	const sinceText = (seconds) => sinceOf(seconds, model.say);
 	model.charts.set(spec.id, { mirrored: spec.mirrored, lines, top, columns, step: model.history.step, sinceText });

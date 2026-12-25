@@ -117,7 +117,7 @@ test('stops at once, drops what is in flight and starts again', async () => {
 
 test('asks for the fixed series and each disk it can name', () => {
 	const status = { disks: [{ mount: '/' }, { mount: 'bad\nmount' }, { mount: 'x'.repeat(256) }, { mount: '' }] };
-	assert.deepEqual(wantedSeries(status).slice(5), ['disks.used_bytes:/']);
+	assert.deepEqual(wantedSeries(status).slice(5), ['disks.read_bytes_per_s:/', 'disks.write_bytes_per_s:/']);
 	assert.equal(wantedSeries({ disks: null }).length, 5);
 });
 
