@@ -52,6 +52,9 @@ fn service() -> Service<FakeSource> {
 /// A port for one test alone while this lives: bound on `127.0.0.1` and not listening, so that the
 /// servers under test take it on other addresses. A port let go at once could be given to another
 /// test too, or become the source of a connection to itself; both made these tests fail.
+///
+/// Those addresses are of `127.0.7.0/24`, which these tests alone bind: a client that another test
+/// binds to an address may get the same number, and then nothing can listen there for a minute.
 struct Reserved {
     port: u16,
     _held: TcpSocket,
@@ -103,31 +106,31 @@ async fn listens_when_an_address_appears_and_stops_when_it_leaves() {
     let port = reserved.port;
     let _following = following(&tailnet, port);
     sleep(Duration::from_millis(30)).await;
-    assert_eq!(get("127.0.0.2", port, "moto").await, None);
-    tailnet.set(&["127.0.0.2"]);
-    until("127.0.0.2", port, OK).await;
+    assert_eq!(get("127.0.7.2", port, "moto").await, None);
+    tailnet.set(&["127.0.7.2"]);
+    until("127.0.7.2", port, OK).await;
     assert_eq!(get("127.0.0.1", port, "moto").await, None, "no wildcard");
-    tailnet.set(&["127.0.0.3"]);
-    until("127.0.0.3", port, OK).await;
-    until("127.0.0.2", port, None).await;
+    tailnet.set(&["127.0.7.3"]);
+    until("127.0.7.3", port, OK).await;
+    until("127.0.7.2", port, None).await;
     tailnet.set(&[]);
-    until("127.0.0.3", port, None).await;
-    tailnet.set(&["127.0.0.3"]);
-    until("127.0.0.3", port, OK).await;
+    until("127.0.7.3", port, None).await;
+    tailnet.set(&["127.0.7.3"]);
+    until("127.0.7.3", port, OK).await;
 }
 
 #[tokio::test]
 async fn answers_each_address_for_its_own_names() {
     let (tailnet, reserved) = (FakeTailnet::default(), reserve());
     let port = reserved.port;
-    tailnet.set(&["127.0.0.2", "127.0.0.3"]);
+    tailnet.set(&["127.0.7.2", "127.0.7.3"]);
     let _following = following(&tailnet, port);
-    until("127.0.0.2", port, OK).await;
-    until("127.0.0.3", port, OK).await;
-    for host in ["moto.tail1.ts.net", "127.0.0.2"] {
-        assert_eq!(get("127.0.0.2", port, host).await.as_deref(), OK, "{host}");
+    until("127.0.7.2", port, OK).await;
+    until("127.0.7.3", port, OK).await;
+    for host in ["moto.tail1.ts.net", "127.0.7.2"] {
+        assert_eq!(get("127.0.7.2", port, host).await.as_deref(), OK, "{host}");
     }
-    let foreign = get("127.0.0.2", port, "example.com").await;
+    let foreign = get("127.0.7.2", port, "example.com").await;
     assert_eq!(foreign.as_deref(), Some("HTTP/1.1 403 Forbidden"));
 }
 
@@ -136,9 +139,9 @@ async fn passes_over_an_address_that_is_already_gone() {
     let (tailnet, reserved) = (FakeTailnet::default(), reserve());
     let port = reserved.port;
     // TEST-NET-1: on no interface.
-    tailnet.set(&["192.0.2.1", "127.0.0.2"]);
+    tailnet.set(&["192.0.2.1", "127.0.7.2"]);
     let _following = following(&tailnet, port);
-    until("127.0.0.2", port, OK).await;
+    until("127.0.7.2", port, OK).await;
 }
 
 /// A tailnet that cannot be asked.
@@ -158,7 +161,7 @@ fn keeps_what_is_open_when_the_addresses_cannot_be_read() {
 
 #[test]
 fn remembers_what_it_has_said() {
-    let address: IpAddr = "127.0.0.2".parse().unwrap();
+    let address: IpAddr = "127.0.7.2".parse().unwrap();
     let mut following = Following::default();
     following.say_waiting(&BTreeSet::new());
     assert!(
@@ -182,15 +185,15 @@ fn remembers_what_it_has_said() {
 async fn keeps_looking_while_another_program_holds_the_port() {
     let reserved = reserve();
     let port = reserved.port;
-    let taken = std::net::TcpListener::bind(("127.0.0.2", port)).unwrap();
+    let taken = std::net::TcpListener::bind(("127.0.7.2", port)).unwrap();
     let tailnet = FakeTailnet::default();
-    tailnet.set(&["127.0.0.2", "127.0.0.3"]);
+    tailnet.set(&["127.0.7.2", "127.0.7.3"]);
     let _following = following(&tailnet, port);
-    until("127.0.0.3", port, OK).await;
+    until("127.0.7.3", port, OK).await;
     sleep(Duration::from_millis(30)).await;
-    assert_eq!(get("127.0.0.3", port, "moto").await.as_deref(), OK);
+    assert_eq!(get("127.0.7.3", port, "moto").await.as_deref(), OK);
     drop(taken);
-    until("127.0.0.2", port, OK).await;
+    until("127.0.7.2", port, OK).await;
 }
 
 #[tokio::test]
