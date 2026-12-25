@@ -26,3 +26,4 @@ All notable changes to this project are written here, in the form of
 - CPU usage, per core too, load and each core's frequency.
 - Memory and swap.
 - Host name, system, kernel, architecture, uptime and whether the machine is a phone.
+- Temperatures of the thermal zones and hwmon sensors, and the CPU's temperature.

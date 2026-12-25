@@ -22,6 +22,24 @@ pub fn value<T: FromStr>(root: &Path, path: &str) -> Option<T> {
     line(root, path)?.parse().ok()
 }
 
+/// The `N` of every entry `<prefix>N<suffix>` of a directory, in numeric order.
+pub fn numbered(root: &Path, dir: &str, prefix: &str, suffix: &str) -> Vec<u32> {
+    let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
+        return Vec::new();
+    };
+    let number = |name: &str| {
+        name.strip_prefix(prefix)?
+            .strip_suffix(suffix)?
+            .parse()
+            .ok()
+    };
+    let mut numbers: Vec<u32> = entries
+        .filter_map(|entry| number(entry.ok()?.file_name().to_str()?))
+        .collect();
+    numbers.sort_unstable();
+    numbers
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -45,5 +63,18 @@ mod tests {
         let tree = Tree::new();
         tree.file("comm", [b'a', 0xff, b'b']);
         assert_eq!(text(tree.root(), "comm").as_deref(), Some("a\u{fffd}b"));
+    }
+
+    #[test]
+    fn lists_numbered_entries_in_numeric_order() {
+        let tree = Tree::new();
+        tree.file("d/cpu10", "")
+            .file("d/cpu2", "")
+            .file("d/cpufreq", "")
+            .file("d/temp3_input", "")
+            .file("d/temp3_label", "");
+        assert_eq!(numbered(tree.root(), "d", "cpu", ""), [2, 10]);
+        assert_eq!(numbered(tree.root(), "d", "temp", "_input"), [3]);
+        assert!(numbered(tree.root(), "absent", "cpu", "").is_empty());
     }
 }

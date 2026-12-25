@@ -11,6 +11,7 @@ mod cpu;
 mod files;
 mod machine;
 mod memory;
+mod temperatures;
 #[cfg(test)]
 mod testing;
 
@@ -56,10 +57,14 @@ impl Collector {
 
     /// Reads the machine once.
     pub async fn read(&mut self) -> Reading {
+        let temperatures = temperatures::read(&self.root);
+        let mut cpu = self.cpu.read(&self.root);
+        cpu.temperature_c = temperatures.as_deref().and_then(temperatures::of_cpu);
         Reading {
             machine: machine::read(&self.root),
-            cpu: self.cpu.read(&self.root),
+            cpu,
             memory: memory::read(&self.root),
+            temperatures,
             ..Reading::default()
         }
     }

@@ -1,0 +1,214 @@
+//! Temperatures from the thermal zones and from hwmon.
+//!
+//! The kernel also shows each thermal zone as a hwmon device; those copies are skipped, told by
+//! their `device` link. A sensor that fails or reports nonsense is listed with no temperature.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use super::files;
+use crate::api::{SensorKind, Temperature};
+
+const ZONES: &str = "sys/class/thermal";
+const HWMON: &str = "sys/class/hwmon";
+
+/// `None` when the machine shows neither directory.
+pub fn read(root: &Path) -> Option<Vec<Temperature>> {
+    if !root.join(ZONES).is_dir() && !root.join(HWMON).is_dir() {
+        return None;
+    }
+    let mut sensors = zones(root);
+    for number in files::numbered(root, HWMON, "hwmon", "") {
+        sensors.extend(device(root, number));
+    }
+    Some(unique(sensors))
+}
+
+/// The hottest of the CPU's sensors: one core at its limit is what matters.
+pub fn of_cpu(sensors: &[Temperature]) -> Option<f64> {
+    let cpu = sensors.iter().filter(|s| s.kind == SensorKind::Cpu);
+    cpu.filter_map(|s| s.temperature_c).reduce(f64::max)
+}
+
+fn zones(root: &Path) -> Vec<Temperature> {
+    let zone = |number| {
+        let dir = format!("{ZONES}/thermal_zone{number}");
+        let name = files::line(root, &format!("{dir}/type"));
+        let name = name.unwrap_or_else(|| format!("thermal_zone{number}"));
+        sensor(name, celsius(root, &format!("{dir}/temp")))
+    };
+    let numbers = files::numbered(root, ZONES, "thermal_zone", "");
+    numbers.into_iter().map(zone).collect()
+}
+
+/// The sensors of one hwmon device, none when it only repeats a thermal zone.
+fn device(root: &Path, number: u32) -> Vec<Temperature> {
+    let dir = format!("{HWMON}/hwmon{number}");
+    if repeats_a_zone(root, &dir) {
+        return Vec::new();
+    }
+    let chip = files::line(root, &format!("{dir}/name"));
+    let chip = chip.unwrap_or_else(|| format!("hwmon{number}"));
+    let inputs = files::numbered(root, &dir, "temp", "_input");
+    let alone = inputs.len() == 1;
+    let input = |n| {
+        let label = files::line(root, &format!("{dir}/temp{n}_label"));
+        let name = match label {
+            Some(label) => format!("{chip} {label}"),
+            None if alone => chip.clone(),
+            None => format!("{chip} temp{n}"),
+        };
+        sensor(name, celsius(root, &format!("{dir}/temp{n}_input")))
+    };
+    inputs.into_iter().map(input).collect()
+}
+
+fn repeats_a_zone(root: &Path, dir: &str) -> bool {
+    let Ok(target) = std::fs::read_link(root.join(dir).join("device")) else {
+        return false;
+    };
+    let name = target.file_name().and_then(|n| n.to_str());
+    name.is_some_and(|n| n.starts_with("thermal_zone"))
+}
+
+/// The files give millidegrees. Exactly zero is what a sensor that is off says.
+fn celsius(root: &Path, path: &str) -> Option<f64> {
+    let milli: i64 = files::value(root, path)?;
+    let degrees = milli as f64 / 1000.0;
+    (milli != 0 && degrees > -40.0 && degrees < 150.0).then_some(degrees)
+}
+
+fn sensor(name: String, temperature_c: Option<f64>) -> Temperature {
+    // A name is also the id of a history series, which takes no control character.
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    Temperature {
+        kind: kind(&name.to_ascii_lowercase()),
+        name,
+        temperature_c,
+    }
+}
+
+fn kind(name: &str) -> SensorKind {
+    let starts = |prefixes: &[&str]| prefixes.iter().any(|p| name.starts_with(p));
+    if starts(&[
+        "cpu",
+        "coretemp",
+        "k10temp",
+        "zenpower",
+        "x86_pkg_temp",
+        "soc-",
+        "soc_",
+    ]) {
+        SensorKind::Cpu
+    } else if starts(&["ddr", "dram", "spd5118", "jc42"]) {
+        SensorKind::Memory
+    } else if starts(&["nvme", "drivetemp", "ufs", "emmc"]) {
+        SensorKind::Storage
+    } else if starts(&["bat"]) || name.contains("batt") {
+        SensorKind::Battery
+    } else if name.contains("charg") || name.contains("chg") {
+        SensorKind::Charger
+    } else {
+        SensorKind::Other
+    }
+}
+
+/// The second sensor of a name is `name 2`, and so on.
+fn unique(mut sensors: Vec<Temperature>) -> Vec<Temperature> {
+    let mut taken = HashSet::new();
+    for sensor in &mut sensors {
+        let name = sensor.name.clone();
+        let mut number = 1;
+        while !taken.insert(sensor.name.clone()) {
+            number += 1;
+            sensor.name = format!("{name} {number}");
+        }
+    }
+    sensors
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collect::testing::Tree;
+
+    fn zone(tree: &Tree, number: u32, name: &str, temp: &str) {
+        let dir = format!("{ZONES}/thermal_zone{number}");
+        tree.file(&format!("{dir}/type"), name)
+            .file(&format!("{dir}/temp"), temp);
+    }
+
+    fn shown(sensors: &[Temperature]) -> Vec<(&str, Option<f64>)> {
+        sensors
+            .iter()
+            .map(|s| (s.name.as_str(), s.temperature_c))
+            .collect()
+    }
+
+    #[test]
+    fn lists_zones_in_order_with_unique_names_and_no_nonsense() {
+        let tree = Tree::new();
+        zone(&tree, 10, "cpu0-thermal", "-274000");
+        zone(&tree, 2, "cpu0-thermal", "41500\n");
+        zone(&tree, 11, "modem", "0");
+        zone(&tree, 12, "camera", "200000");
+        tree.file(&format!("{ZONES}/thermal_zone13/type"), "gpu\n");
+        let sensors = read(tree.root()).expect("sensors");
+        let wanted = [
+            ("cpu0-thermal", Some(41.5)),
+            ("cpu0-thermal 2", None),
+            ("modem", None),
+            ("camera", None),
+            ("gpu", None),
+        ];
+        assert_eq!(shown(&sensors), wanted);
+    }
+
+    #[test]
+    fn reads_hwmon_but_not_its_copy_of_a_zone() {
+        let tree = Tree::new();
+        zone(&tree, 0, "acpitz", "30000");
+        tree.file(&format!("{HWMON}/hwmon1/name"), "acpitz")
+            .file(&format!("{HWMON}/hwmon1/temp1_input"), "30000")
+            .link(&format!("{HWMON}/hwmon1/device"), "../../thermal_zone0")
+            .file(&format!("{HWMON}/hwmon2/name"), "k10temp")
+            .file(&format!("{HWMON}/hwmon2/temp1_input"), "52000")
+            .file(&format!("{HWMON}/hwmon2/temp1_label"), "Tctl")
+            .file(&format!("{HWMON}/hwmon2/temp3_input"), "49000")
+            .file(&format!("{HWMON}/hwmon3/name"), "nvme")
+            .file(&format!("{HWMON}/hwmon3/temp1_input"), "35000");
+        let sensors = read(tree.root()).expect("sensors");
+        let wanted = [
+            ("acpitz", Some(30.0)),
+            ("k10temp Tctl", Some(52.0)),
+            ("k10temp temp3", Some(49.0)),
+            ("nvme", Some(35.0)),
+        ];
+        assert_eq!(shown(&sensors), wanted);
+        assert_eq!(of_cpu(&sensors), Some(52.0));
+    }
+
+    #[test]
+    fn tells_what_a_sensor_measures() {
+        let cases = [
+            ("cpu-thermal", SensorKind::Cpu),
+            ("x86_pkg_temp", SensorKind::Cpu),
+            ("ddr-thermal", SensorKind::Memory),
+            ("ufs-thermal", SensorKind::Storage),
+            ("bat0", SensorKind::Battery),
+            ("pm-batt-therm", SensorKind::Battery),
+            ("charger-thermal", SensorKind::Charger),
+            ("aoss0-thermal", SensorKind::Other),
+        ];
+        for (name, wanted) in cases {
+            assert_eq!(kind(name), wanted, "{name}");
+        }
+    }
+
+    #[test]
+    fn knows_nothing_without_the_directories() {
+        let tree = Tree::new();
+        assert_eq!(read(tree.root()), None);
+        assert_eq!(of_cpu(&[]), None);
+    }
+}
