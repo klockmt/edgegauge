@@ -69,6 +69,7 @@ All notable changes to this project are written here, in the form of
 - `scripts/test-service` and `scripts/test-service-vm` run the service in containers and in a
   virtual machine, without root; the first also attacks it at full load under the unit's limits.
 - The page is set in JetBrains Mono, the font of the owner's terminal, bundled in regular and bold.
+- CPU, memory and disk on the page give their figures as rows of name and value, not as sentences.
 
 ### Security
 
