@@ -23,11 +23,7 @@ function metric(model, { id, title, figure, level = null }, ...body) {
 }
 
 function cpuFacts(cpu, { words, format }) {
-	const loads = [cpu.load_1m, cpu.load_5m, cpu.load_15m];
-	return [
-		{ name: words.t('temperature'), value: format.temperature(cpu.temperature_c) },
-		{ name: words.t('load'), value: loads.some(isNumber) ? loads.map(format.load).join(' ') : words.t('noData') },
-	];
+	return [{ name: words.t('temperature'), value: format.temperature(cpu.temperature_c) }];
 }
 
 export function cpuView(model) {

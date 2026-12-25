@@ -72,5 +72,5 @@ export function createFormat(words, now = () => performance.now()) {
 	const byName = Object.fromEntries(Object.entries(named).map(([name, unit]) => [name, or(units[unit])]));
 	const byteRate = or((v, figure) => rate(v, 'B/s', figure));
 	const bitRate = or((v, figure) => rate(v * 8, 'bit/s', figure));
-	return { ...byName, value, byteRate, bitRate, load: or((v) => n(v, 2)), share: or((v) => `${n(v, 1)}%`) };
+	return { ...byName, value, byteRate, bitRate, share: or((v) => `${n(v, 1)}%`) };
 }

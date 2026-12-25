@@ -46,16 +46,15 @@ const factNames = (tree) => elements(tree).filter((n) => n.tag === 'dt').map(tex
 
 test('the figures of a section are rows of name and value', () => {
 	const tree = view(fixture('status-ok'));
-	assert.deepEqual(factNames(byId(tree, 'sec-cpu')), ['Temperature', 'Load, 1 5 15 min']);
+	assert.deepEqual(factNames(byId(tree, 'sec-cpu')), ['Temperature']);
 	assert.deepEqual(factNames(byId(tree, 'sec-memory')), ['In use', 'Available', 'Swap']);
 	assert.deepEqual(factNames(byId(tree, 'sec-disk-0')), ['In use', 'Free', 'Reading', 'Writing']);
-	assert.match(textOf(byId(tree, 'sec-cpu')), /Load, 1 5 15 min \d+\.\d\d \d+\.\d\d \d+\.\d\d/);
 	assert.match(textOf(byId(tree, 'sec-memory')), /In use 1\.0 GB of 3\.5 GB/);
 });
 
 test('a row with nothing read says "no data" once', () => {
 	const tree = view(fixture('status-nulls'), { held: NO_HISTORY });
-	assert.match(textOf(byId(tree, 'sec-cpu')), /Load, 1 5 15 min no data$/);
+	assert.match(textOf(byId(tree, 'sec-cpu')), /Temperature no data$/);
 	assert.match(textOf(byId(tree, 'sec-memory')), /In use no data Available no data Swap no data$/);
 });
 

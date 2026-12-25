@@ -12,7 +12,7 @@ test('only finite numbers are numbers', () => {
 });
 
 test('reads "no data", never 0, for anything that is not a number', () => {
-	for (const name of ['percent', 'size', 'duration', 'load', 'share', 'temperature', 'frequency', 'byteRate', 'bitRate']) {
+	for (const name of ['percent', 'size', 'duration', 'share', 'temperature', 'frequency', 'byteRate', 'bitRate']) {
 		assert.equal(en[name](null), 'no data', name);
 		assert.equal(pt[name](undefined), 'sem dados', name);
 	}
@@ -22,7 +22,6 @@ test('reads "no data", never 0, for anything that is not a number', () => {
 test('keeps the same decimals for the same quantity', () => {
 	assert.deepEqual([en.percent(96), en.percent(7.9)], ['96%', '8%']);
 	assert.deepEqual([en.share(3), en.share(74.3)], ['3.0%', '74.3%']);
-	assert.deepEqual([en.load(1), pt.load(9.12)], ['1.00', '9,12']);
 	assert.deepEqual([en.byteRate(400000), en.byteRate(0)], ['400.0 kB/s', '0.0 kB/s']);
 	assert.equal(pt.bitRate(775000), '6,2 Mbit/s');
 });

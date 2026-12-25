@@ -75,6 +75,7 @@ All notable changes to this project are written here, in the form of
 - The charts are panels of lit lamps: green, or in the colour of the problem.
 - On the network's chart what is sent hangs from the middle, mirroring what is received.
 - The charts have marks to read them by: 20, 40, 60 and 80 for percent and °C, 0 for the network.
+- The page no longer shows the CPU's load averages; the API still gives them.
 - On a phone the blocks keep a margin from the sides of the screen.
 - A pixel by the age of the figures is green while the page gets answers and red when they stop.
 - The shortest period of the history and its charts is 10 minutes, no longer 15 (`period=10min`).
