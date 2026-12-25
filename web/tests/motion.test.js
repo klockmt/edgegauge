@@ -53,8 +53,10 @@ test('a new period sweeps once, when its history is there', () => {
 	motion.drawn('1h', held);
 	assert.equal(played.length, 1);
 	assert.match(played[0].frames[0].clipPath, /^inset/);
+	assert.ok(played[0].options.delay > 0, 'the first one waits for the page to appear');
 	motion.drawn('7d', entry([4, 3, 2, 1]));
 	assert.equal(played.length, 2);
+	assert.equal(played[1].options.delay, 0);
 });
 
 test('a new point pushes the line by its width, and the same history does not move', () => {

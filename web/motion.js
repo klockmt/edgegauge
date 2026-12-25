@@ -2,6 +2,10 @@
 // browser that cannot do a part of it, or a person who asked for less motion, loses nothing.
 
 const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+// Leaves at once and slows down over the last third, so that the whole line can be followed.
+const SWEEP = { duration: 1500, easing: 'cubic-bezier(.35, .15, .3, 1)', fill: 'backwards' };
+// The first charts wait for the page around them to appear (`arrive` in style.css).
+const ARRIVAL_MS = 350;
 const MOST_POINTS = 6;
 
 /**
@@ -49,7 +53,8 @@ class Motion {
 
 	sweep() {
 		const frames = [{ clipPath: 'inset(0 100% 0 0) view-box' }, { clipPath: 'inset(0 0 0 0) view-box' }];
-		this.root.querySelectorAll('.lit').forEach((lit) => this.animate(lit, frames, { duration: 700 }));
+		const options = { ...SWEEP, delay: this.period === null ? ARRIVAL_MS : 0 };
+		this.root.querySelectorAll('.lit').forEach((lit) => this.animate(lit, frames, options));
 	}
 
 	slide(by, points) {

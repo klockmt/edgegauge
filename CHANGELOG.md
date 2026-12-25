@@ -78,8 +78,8 @@ All notable changes to this project are written here, in the form of
 - On a phone the blocks keep a margin from the sides of the screen.
 - A pixel by the age of the figures is green while the page gets answers and red when they stop.
 - The shortest period of the history and its charts is 10 minutes, no longer 15 (`period=10min`).
-- The page moves with its changes: charts, gauges, folds and the chosen period. It stays still for a
-  person who asked for less motion.
+- The page appears softly when it opens and moves with its changes: charts, gauges, folds and the
+  chosen period. It stays still for a person who asked for less motion.
 - Another period opens without a dark moment: the page asks for the other periods ahead, and keeps
   the charts it has until the new ones are there.
 
