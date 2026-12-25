@@ -213,8 +213,10 @@ at every sample. The same rules about ownership, permissions and links apply, an
 - **Wrong clocks.** The distance between the modification time and now is what counts, in either
   direction: a file dated in the future is as stale as one dated in the past. After a clock jumps
   (a phone that boots with the wrong date) a report may show as `stale` until it is written again.
-- `/run` is empty after a boot: create the directory before writing. A directory that does not
-  exist is simply ignored.
+- `/run` is empty after a boot. An installed edgegauge makes the directory again at every boot
+  (`tmpfiles.d`, see [`INSTALL.md`](INSTALL.md)), owned by root: a unit of yours that runs early in
+  the boot orders itself `After=systemd-tmpfiles-setup.service`. A directory that does not exist is
+  simply ignored.
 
 This example reports the size of the journal. Root runs it from a timer.
 
@@ -358,19 +360,23 @@ To try the file channel the same way, run your writer with its output pointed at
 
 ## The sandbox
 
-The agent runs as a systemd service with `DynamicUser=`, and every exec plugin inherits its
-sandbox. A plugin there:
+The agent runs as a sandboxed systemd service
+([`packaging/edgegauge.service`](../packaging/edgegauge.service)), and every exec plugin inherits
+its sandbox. A plugin there:
 
-- runs as a passing user with no privileges and no groups; it cannot gain any (`sudo` and setuid
-  programs do not work);
-- cannot read what only root or a group may read: most logs, the journal, other users' files,
-  block devices;
+- runs as the user `edgegauge`, with no privileges; it cannot gain any (`sudo` and setuid programs
+  do not work);
+- cannot read what only root or a group may read: most logs, the journal, other users' files;
+- has no devices: `/dev` holds only `null`, `zero`, `random` and the like, so no watchdog and no
+  block device;
 - sees the file system read-only, with a `/tmp` of its own and home directories not writable. It
   can write where the agent can, which includes the history: leave that alone;
-- is under the agent's network rules. If the unit denies every address and allows only the
-  tailnet's ranges, even `127.0.0.1` is out of reach: a plugin that asks a local service needs the
-  unit to allow it;
-- shares the agent's memory and task limits.
+- reaches this machine (`127.0.0.1`, `::1`) and the tailnet, and no other address; a name resolves
+  only through a resolver on this machine or in the tailnet;
+- cannot run code it compiles while running (Node and other JIT runtimes), and gets "operation not
+  permitted" from calls that change users, owners, mounts or priorities;
+- shares the service's limits with the agent: 128 MB of memory, 128 tasks, half a core. A plugin
+  killed for memory fails alone.
 
 So use the file channel for anything that needs root: a small unit of your own, with just the
 rights it needs, writes the report, and the agent only reads it. Do not widen the agent's sandbox
