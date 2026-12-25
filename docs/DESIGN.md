@@ -1,36 +1,157 @@
 # Design decisions
 
-Taken on 2026-12-17, after comparing existing tools and researching the architecture. The first user is the
-`hanoip-mainline-server` project (a Moto G60 run as a headless server), whose Python dashboard this replaces.
+First taken on 2026-12-17, after comparing existing tools and researching the architecture. The first user is the
+`hanoip-mainline-server` project (the phone, a Moto G60 run as a headless server), whose Python dashboard this replaces.
+The second machine is an Oracle Cloud ARM VM.
+
+**Changed on 2026-12-24:** the agent now keeps history and samples all the time (before: no history, sampling only while
+someone asked), so that figures survive a hub outage and are there before the hub exists. The hub runs on the VM and has
+one setting that writes, its history limit (before: read-only everywhere).
+
+## Stages
+
+| Version | What it brings | Done when |
+|---|---|---|
+| v0.1 | The agent and its page on the phone, with the phone's plugin | The figures kept match the Python dashboard's JSON over 7 days, side by side on another port, with no unexplained difference; then the Python one is removed. The repo opens to the public with this release and is private until then |
+| v0.2 | The agent on the VM, with container states (Podman) | Open |
+| v0.3 | The hub: one page for all machines, long history, alerts | Open |
+
+Until v0.3 each machine has its own page. x86 and other distros are listed as supported only once tested.
 
 ## Decided
+
+### Base
 
 | Topic | Decision | Why |
 |---|---|---|
 | Name | `edgegauge`: repo, crate, binary, `edgegauge.service`, `/usr/lib/edgegauge/plugins.d/`, schema ids `edgegauge.*/v1` | English, one word, free on crates.io, no GitHub repo with that name; "edge" = small devices outside a datacenter, "gauge" = a read-only meter |
 | Repos | One repo for agent, web page, API schema and (later) the hub. Device plugins stay in each device's project | Agent and page ship as one version; two repos would make API compatibility the main risk |
-| Scope | Read-only. No actions, no shell, no command built from request data | Security model of the current dashboard; actions can come later as a separate decision |
+| Scope | Agents are read-only: no actions, no shell, no command built from request data. The only exception is the hub's history limit (see Hub) | Security model of the current dashboard; actions can come later as a separate decision |
 | Build vs adopt | Build | Beszel has no custom metrics yet (PR henrygd/beszel#2562 open) and keeps 1-minute history; Netdata is heavy and its dashboard is not open source; Cockpit, ServerBee and Glances AMP run commands. Revisit Beszel if #2562 lands |
 | Language | Rust, axum on a `current_thread` Tokio runtime; static musl builds with mimalloc for generic releases | Small footprint, one binary for every distro |
-| Collection | Read `/proc` and `/sys` directly, each reader returns `Option` → JSON `null`; systemd state over D-Bus (`zbus_systemd`), not `systemctl` | A value that cannot be read is `null`, never estimated; `sysinfo` hides what it read |
-| Plugins | Two channels, one format (`edgegauge.plugin/v1`, JSON Schema): exec plugins that print JSON (timeout, stdout cap, clean env, nothing from requests), and `/run/edgegauge/metrics.d/*.json` files written atomically by privileged units, each with a `ttl_s` | Language-agnostic, kept in another repo; root writes, the agent only reads |
-| API | `/api/v1/status`, `/api/v1/capabilities`, `/api/v1/schema`, `/healthz`; GET only; JSON Schema generated from the Rust types and diffed in CI; MINOR versions only add fields | The API is the contract for the single device now and the hub later |
-| Live updates | Poll every 1 s while the page is visible, as today; sample only while someone asks | Already proven on the phone; SSE can be added later as a MINOR change |
-| Access | Tailscale only. Bind to the tailnet address after it exists (`tailscale wait` / `tailscale-online.target`); `Host` header check; no CORS headers; systemd sandbox with `DynamicUser` and `IPAddressAllow=100.64.0.0/10 fd7a:115c:a1e0::/48` | Single user: being on the tailnet is enough. `tailscale serve` not used for now: its HTTPS publishes the host name in CT logs |
-| History | Not on the agent (at most a RAM ring for the live charts). Lives on the hub | No flash wear, no state under an immutable `/usr` |
-| Multi-device | Later, a hub pulls each agent and serves the same page from one origin | No CORS or mixed content in the browser; agents need no change. Not started until a second device exists |
 | License | AGPL-3.0-or-later | Contributions stay public, including changes only run as a network service (plain GPL would not cover that); plugins are separate programs and keep their own license |
-| Not now | Prometheus `/metrics`, SSE, per-user permissions, actions | No user for them yet |
+| Not now | Prometheus `/metrics`, SSE, per-user permissions, actions, a logs section | No user for them yet |
 
-## Open
+### Agent
 
-- Where the hub runs: if only the phone is always on, history goes back to its flash and this changes.
-- Whether the repo goes public (it exists on GitHub, private, empty).
-- Migration in `hanoip-mainline-server`: run edgegauge beside the Python dashboard on another port until the figures
-  match (`scripts/test-dashboard*` as the reference), then remove the Python one.
+| Topic | Decision | Why |
+|---|---|---|
+| Collection | Read `/proc` and `/sys` directly, each reader returns `Option` → JSON `null`; systemd state over D-Bus (`zbus_systemd`), not `systemctl` | A value that cannot be read is `null`, never estimated; `sysinfo` hides what it read |
+| Items in v0.1 | What btop shows (CPU total and per core, frequency, temperatures, load, memory, swap, disks with use and speed, network, processes), uptime, versions, failed services, and the phone's plugin | The daily view of a server. AdGuard, ping, Wi-Fi, backup and update checks come back later as plugins; until then they are missing from the page once the Python dashboard goes |
+| Processes | Program name only; the command line is never read | A command line can hold secrets |
+| Sampling | All the time, one sample every 10 s, with or without a page open | The history needs it. The Python dashboard already runs a sampler for the day's energy |
+| Live updates | The page polls every 1 s while it is visible; these extra readings do not go into the history | Already proven on the phone; SSE can be added later as a MINOR change |
+| History | A local file of at most 1 GB, written in blocks every 5 minutes; at the limit the oldest data goes first. The limit is set in the agent's configuration file | Few flash writes; a power cut loses at most 5 minutes. Estimate, not measured: about 200 MB in the first year for 150 figures |
+| Where it is stored | `StateDirectory=edgegauge`, in `/var` | Works with `DynamicUser`: systemd keeps the directory and gives it to the service's user at each start. `/usr` stays immutable, and the file survives an image update |
+| State of an item | The agent, not the page, decides ok / attention / problem | Page, hub and alerts always agree |
+
+History levels:
+
+| Age | One point every | Kept |
+|---|---|---|
+| Up to 7 days | 10 s | The value |
+| Up to 30 days | 1 min | Mean, minimum, maximum |
+| Up to 1 year | 15 min | Mean, minimum, maximum |
+| Beyond | 1 h | Mean, minimum, maximum |
+
+Minimum and maximum are kept so that a mean does not hide a peak.
+
+### Plugins
+
+| Topic | Decision | Why |
+|---|---|---|
+| Channels | Two channels, one format (`edgegauge.plugin/v1`, JSON Schema): exec plugins that print JSON (timeout, stdout cap, clean env, nothing from requests), and `/run/edgegauge/metrics.d/*.json` files written atomically by privileged units, each with a `ttl_s` | Language-agnostic, kept in another repo; root writes, the agent only reads |
+| State | Each plugin gives the state (ok / attention / problem) of its own items | Only the plugin knows the device's limits |
+| Phone's plugin | Rust, in the `hanoip-mainline-server` repo: battery, power, charge limit, boot slot, watchdog | Device code stays with the device. The six other Python programs there are ported later (its issue #62) |
+| Day energy, time above the charge limit | Computed by the agent from the history, not by the plugin | The plugin keeps no state of its own |
+| AdGuard | A plugin, later | Its login never enters the core |
+
+### API and page
+
+| Topic | Decision | Why |
+|---|---|---|
+| API | `/api/v1/status`, `/api/v1/capabilities`, `/api/v1/schema`, `/healthz`, and a way to read the history, which the hub needs; GET only on the agent; JSON Schema generated from the Rust types and diffed in CI; MINOR versions only add fields | The API is the contract for the single device now and the hub later |
+| Format | `/api/v1/status` starts clean, not compatible with the phone's `/api/status` | Only the old page reads the old format. The 7-day comparison needs a table that maps old fields to new ones |
+| Page order | "Is everything all right?" with the list of problems first, then the main figures, then details opened on demand | The answer comes before the numbers |
+| Look | Redesigned, terminal style, for the phone's screen first; dark by default with a light option | The final look is open |
+| Languages | English and Portuguese, by the browser's language; English for all others | |
+
+### Hub
+
+| Topic | Decision | Why |
+|---|---|---|
+| Where | On the VM, which also runs its own agent | Always on, saves the phone's flash from the long history of all machines, and still shows the last state when the phone is down |
+| Collection | Pulls each agent; after an outage, fetches what it missed from the agent's local history | No CORS or mixed content in the browser: one origin serves the page. A gap older than 7 days comes back at the coarser level the agent still has |
+| History limit | Chosen on the hub's page: 1, 5, 10 or 20 GB, default 5 GB; asks for confirmation before a smaller limit deletes data | The VM has the space |
+| The one write | Only that limit, only on the hub, only those four values, checked by the server and refused when the request comes from another site | Everyone on the tailnet can change it, as there are no users; fixed values keep the damage small |
+
+### Alerts
+
+| Topic | Decision | Why |
+|---|---|---|
+| Who sends | The hub, to Telegram, with its own bot | The phone's bot token never goes to the cloud |
+| When | On "problem" and on return to normal; "attention" shows on the page only | Few messages, each worth reading |
+| Machine without answer | Decided by the hub | A dead agent cannot report itself |
+| Who watches the hub | The phone warns when the hub's machine is down | If the phone and the VM are down together, nobody warns |
+
+Starting thresholds:
+
+| Item | Attention | Problem |
+|---|---|---|
+| Disk used | 85% | 95% |
+| Memory available | under 15% | under 7% |
+| Failed service | any | one marked essential |
+| Machine without answer | 1 min | 3 min |
+| Temperature and battery | the phone's existing limits | the phone's existing limits |
+
+### Access and install
+
+| Topic | Decision | Why |
+|---|---|---|
+| Access | Tailscale only. Bind to the tailnet address once it exists; `Host` header check; no CORS headers; systemd sandbox with `DynamicUser` and `IPAddressAllow` set to the tailnet's ranges | Single user: being on the tailnet is enough. `tailscale serve` not used for now: its HTTPS publishes the host name in CT logs |
+| Waiting for the address | Must work without `tailscale-online.target`, for example with `tailscale wait` | The phone's image does not have the target; the VM does |
+| Hub's sandbox | Wider than the agent's: it must also reach Telegram | The tailnet-only address filter would block the alerts |
+| On the phone | A package inside the image | `/usr` is immutable |
+| On the VM | Directly with systemd, not in a container | A container would need wide access to the host to measure it |
+| SELinux and firewall | Both stay on and are respected: SELinux enforcing, the port open to the tailnet only | They protect a machine that faces the internet |
+
+## Measured on 2026-12-24
+
+| What | Result |
+|---|---|
+| `tailscale-online.target` | Missing from the phone's image (tailscaled 1.106.7 present); present on the VM |
+| The VM | Oracle Linux 10.3, systemd 257, Podman 6.1.4, 4 cores, 23 GB RAM, about 165 GB free |
+| The Python dashboard's service on the phone | About 40 MB (cgroup memory) |
 
 ## To measure before relying on it
 
-- Binary size and idle RSS of the agent on aarch64.
-- Whether Duranium ships `tailscale-online.target`.
-- Whether `systemd1`/`sysupdate1` answer over D-Bus to a `DynamicUser` on Duranium.
+- Binary size and idle memory of the agent.
+- Whether systemd (`systemd1`, `sysupdate1`) answers over D-Bus to a `DynamicUser` on the phone.
+- The real size of the history.
+- The cost of continuous sampling on the phone, in CPU and battery. Exec plugins count: they now run with no page open.
+
+## Open
+
+For v0.1:
+
+- The look of the page: five mockups are being compared.
+- How the agent, which knows nothing about batteries, learns what to add up for day energy and time above the limit.
+  The plugin format probably needs a way to declare it, and the charge limit must be in the history too.
+- What an older agent does with a history file written by a newer one. The phone's image can roll back by itself.
+- Samples taken before the clock is right: the phone starts with a wrong date until the network sets it.
+- Temperature limits on machines without a plugin: the core reads the sensors, but only the phone has limits today.
+- Which services are essential, and where that and the thresholds are set.
+
+For v0.2:
+
+- How to read containers. A rootless Podman's containers belong to one user, and the agent's `DynamicUser` cannot see
+  them. Access to that user's Podman socket would also give control over the containers. Candidate: a small unit run by
+  that user writes the states to `metrics.d`, which today only privileged units can write to.
+- What "done" means for v0.2, and later for v0.3.
+
+For v0.3:
+
+- What on the phone watches the hub, since the agent sends nothing, and whether a stopped hub on a running VM counts.
+- When a value hovers around a threshold: how long it must hold before a message, and whether going from problem to
+  attention counts as a return to normal.
+- The history levels on the hub, and whether its limit is for all machines together or for each.
