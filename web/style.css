@@ -31,6 +31,9 @@
 	--warn: #f5a04c;
 	--crit: #ff4d4d;
 	--focus: #a2bcff;
+	--panel: #0a0d0b;
+	--off: #1b231e;
+	--lit: #7fe0a0;
 	--edge: min(1rem, 4.5vw);
 	--bar-height: 4rem;
 	--period-height: 3.5rem;
@@ -52,6 +55,9 @@
 		--warn: #8f4c00;
 		--crit: #b3261e;
 		--focus: #2250c8;
+		--panel: #edf2ee;
+		--off: #d3dcd5;
+		--lit: #14733a;
 	}
 }
 
@@ -152,10 +158,17 @@ button.row:focus-visible { outline-offset: -3px; }
 .tag .icon { width: .875rem; height: .875rem; color: var(--level); }
 
 .band { margin-top: .625rem; padding: 0 var(--edge); }
-.plot { display: block; width: 100%; height: 4.5rem; margin: .375rem 0; overflow: visible; }
-.line { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.line-1 { stroke: var(--focus); stroke-dasharray: 4 3; }
-.spread { fill: var(--text); opacity: .2; }
+/* A panel of lamps: round, all the same size, and dim where they are off. */
+.plot { display: block; width: 100%; height: auto; margin: .375rem 0; background: var(--panel); outline: 1px solid var(--hairline); }
+.plot path { fill: none; stroke-linecap: round; }
+.off { stroke: var(--off); stroke-width: .5; stroke-dasharray: .01 .99; }
+.line { stroke: var(--lit); stroke-width: .8; }
+/* Smaller lamps, so that the second line differs by more than colour. */
+.line-1 { stroke: var(--focus); stroke-width: .5; }
+.spread { stroke: var(--lit); stroke-width: .6; opacity: .35; }
+/* Green says all is well: a block with a problem has its line in the colour of the problem. */
+.metric:has(> .attention) :is(.line-0, .spread) { stroke: var(--warn); }
+.metric:has(> .problem) :is(.line-0, .spread) { stroke: var(--crit); }
 .axis { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .75rem; font-size: .75rem; line-height: 1.125rem; color: var(--weak); }
 .coverage { margin-top: .25rem; font-size: .75rem; line-height: 1.125rem; }
 
@@ -171,8 +184,8 @@ button.row:focus-visible { outline-offset: -3px; }
 .legend { padding: .25rem var(--edge) 0; }
 .legend > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1rem; padding: .125rem 0; }
 .legend dt { color: var(--weak); display: flex; align-items: center; gap: .5rem; }
-.legend dt::before { content: ""; width: 1rem; border-top: 2px solid var(--text); }
-.legend .key-1::before { border-top: 2px dashed var(--focus); }
+.legend dt::before { content: ""; width: 1rem; height: .25rem; background: radial-gradient(circle, var(--lit) 60%, transparent 65%) 0 0 / .25rem .25rem; }
+.legend .key-1::before { background-image: radial-gradient(circle, var(--focus) 35%, transparent 40%); }
 .legend dd { margin-left: auto; }
 
 .pairs { padding: 0 var(--edge); }
@@ -214,8 +227,7 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 
 /* Old figures: greyer, and the page says how old. */
 .stale .head .value, .stale .legend dd, .stale .pairs dd, .stale td, .stale tbody th, .stale tbody th small { color: var(--faint); }
-.stale .line { stroke: var(--faint); }
-.stale .spread { fill: var(--faint); }
+.stale .metric :is(.line, .spread) { stroke: var(--faint); }
 .stale .meter > span { background: var(--faint); }
 
 /* ---- period ---- */
@@ -274,7 +286,6 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 	html { scroll-padding-bottom: 1rem; }
 	.detail { max-width: none; padding-bottom: 2rem; }
 	.answer { padding-inline: 0; }
-	.plot { height: 6rem; }
 }
 
 @media (min-width: 75em) and (min-height: 31.25em) {
@@ -282,5 +293,4 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 	.detail > .answer, .detail > .problems, .detail > .ghost { grid-column: 1 / -1; }
 	/* A name and its figure stay close: two rows side by side. */
 	.main .pairs, .main .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 3rem; }
-	.side .plot { height: 3.5rem; }
 }

@@ -15,8 +15,11 @@ export function ageSeconds(since, now) {
 /** The browser tab's title: the machine first, so that it shows in a narrow tab. */
 export const pageTitle = (status) => (status?.machine.name ? `${status.machine.name}, edgegauge` : 'edgegauge');
 
-/** `state` is `{ status, answeredAt, failed, period }`, `say` is `{ words, format }`. */
-export function modelOf(state, say, now, history) {
+/**
+ * `state` is `{ status, answeredAt, failed, period }`, `say` is `{ words, format }`, `plotWidths` the
+ * width in px of each chart drawn before, by its section's id.
+ */
+export function modelOf(state, say, now, history, plotWidths = new Map()) {
 	const ageS = ageSeconds(state.answeredAt, now);
 	const facts = { status: state.status, failed: state.failed, ageS };
 	return {
@@ -24,6 +27,7 @@ export function modelOf(state, say, now, history) {
 		say,
 		period: state.period,
 		history,
+		plotWidths,
 		old: Boolean(state.status) && ageS >= STALE_AFTER_S,
 		health: healthOf(facts, say),
 		ageText: ageLine(facts, say),

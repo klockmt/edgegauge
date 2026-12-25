@@ -97,7 +97,7 @@ test('a disk chart appears once its series is recorded, and long periods get a b
 	const column = [1e9, 2e9, 3e9];
 	const held = { state: 'ok', series: new Map([[id, { id, mean: column, min: column, max: column }]]), step: 900 };
 	const disk = byId(view(status, { held }), 'sec-disk-0');
-	assert.deepEqual(elements(disk).filter((n) => n.tag === 'path' && n.attrs.class).map((n) => n.attrs.class), ['spread', 'line line-0']);
+	assert.deepEqual(elements(disk).filter((n) => n.tag === 'path' && n.attrs.class).map((n) => n.attrs.class), ['off', 'spread', 'line line-0']);
 });
 
 test('old figures keep their problems and end the chart at the last reading', () => {

@@ -72,6 +72,7 @@ All notable changes to this project are written here, in the form of
 - CPU, memory and disk on the page give their figures as rows of name and value, not as sentences.
 - The page looks like the owner's terminal: black, white and red, flat square blocks, and a coloured
   bar on the left of what needs attention.
+- The charts are panels of lit lamps: green, or in the colour of the problem.
 
 ### Security
 
