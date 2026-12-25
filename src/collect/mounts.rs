@@ -43,15 +43,8 @@ impl<'a> Line<'a> {
 /// One entry per block device, however many times it is mounted: bind mounts and btrfs
 /// subvolumes are the same disk. A mount hidden under a later one does not count.
 pub fn block_devices(mountinfo: &str) -> Vec<Mounted> {
-    let on_top: BTreeMap<String, Line> = mountinfo
-        .lines()
-        .filter_map(Line::parse)
-        .map(|line| (line.point.clone(), line))
-        .collect();
     let mut devices: BTreeMap<&str, Mounted> = BTreeMap::new();
-    let real = on_top
-        .into_values()
-        .filter(|l| l.source.starts_with("/dev/"));
+    let real = visible(mountinfo).filter(|l| l.source.starts_with("/dev/"));
     for line in real {
         let device = devices.entry(line.number).or_insert_with(|| Mounted {
             number: line.number.to_owned(),
@@ -62,6 +55,13 @@ pub fn block_devices(mountinfo: &str) -> Vec<Mounted> {
         device.points.push(line.point);
     }
     sorted(devices.into_values().collect())
+}
+
+/// The last mount of each point, which hides the others.
+fn visible(mountinfo: &str) -> impl Iterator<Item = Line<'_>> {
+    let lines = mountinfo.lines().filter_map(Line::parse);
+    let on_top: BTreeMap<String, Line> = lines.map(|l| (l.point.clone(), l)).collect();
+    on_top.into_values()
 }
 
 fn sorted(mut devices: Vec<Mounted>) -> Vec<Mounted> {

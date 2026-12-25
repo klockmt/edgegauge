@@ -40,29 +40,29 @@ impl DiskReader {
         let mountinfo = files::text(root, "proc/self/mountinfo")?;
         let counters = counters(root);
         let speeds = self.rates.since_last(now, counters.bytes.clone());
-        let disk = |device: Mounted| {
-            let (mount, usage) = measured(&device.points, filesystems)?;
-            if usage.is_some_and(|u| device.read_only && u.used_bytes == u.total_bytes) {
-                return None;
-            }
-            let number = diskstats_number(root, &device, &counters);
-            let speed = number.and_then(|n| speeds.get(&n)).copied();
-            Some(disk(mount, usage, speed.unwrap_or_default()))
+        let listed = |device: Mounted| {
+            let (mount, usage) = measured(&device, filesystems)?;
+            let number = diskstats_number(root, &device, &counters).unwrap_or_default();
+            let speed = speeds.get(&number).copied().unwrap_or_default();
+            Some(disk(mount, usage, speed))
         };
-        let devices = mounts::block_devices(&mountinfo);
-        Some(devices.into_iter().filter_map(disk).collect())
+        let devices = mounts::block_devices(&mountinfo).into_iter();
+        Some(devices.filter_map(listed).collect())
     }
 }
 
-/// The first mount point that answers. `None` for a filesystem of no size, which `df` hides too.
-fn measured(points: &[String], filesystems: &dyn Filesystems) -> Option<(String, Option<Usage>)> {
-    let answered = points
+/// The first mount point that answers. `None` for what is not listed: a filesystem of no size,
+/// which `df` hides too, and a full read-only image.
+fn measured(device: &Mounted, filesystems: &dyn Filesystems) -> Option<(String, Option<Usage>)> {
+    let answered = device
+        .points
         .iter()
         .find_map(|point| Some((point.clone(), filesystems.usage(point)?)));
     match answered {
         Some((_, usage)) if usage.total_bytes == 0 => None,
+        Some((_, usage)) if device.read_only && usage.used_bytes == usage.total_bytes => None,
         Some((point, usage)) => Some((point, Some(usage))),
-        None => Some((points.first()?.clone(), None)),
+        None => Some((device.points.first()?.clone(), None)),
     }
 }
 

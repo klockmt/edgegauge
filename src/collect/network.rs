@@ -28,16 +28,20 @@ impl NetworkReader {
         // stays by name; follow its `lower_*` links if such a server shows up.
         names.sort_by_key(|name| (Some(name) != first.as_ref(), name.clone()));
         let speeds = self.rates.since_last(now, totals);
-        let interface = |name: String| {
+        let listed = |name: String| {
             let speed = speeds.get(&name).copied().unwrap_or_default();
-            Interface {
-                kind: kind(root, &name),
-                name,
-                rx_bytes_per_s: speed[0],
-                tx_bytes_per_s: speed[1],
-            }
+            interface(root, name, speed)
         };
-        Some(names.into_iter().map(interface).collect())
+        Some(names.into_iter().map(listed).collect())
+    }
+}
+
+fn interface(root: &Path, name: String, speed: [Option<f64>; 2]) -> Interface {
+    Interface {
+        kind: kind(root, &name),
+        name,
+        rx_bytes_per_s: speed[0],
+        tx_bytes_per_s: speed[1],
     }
 }
 

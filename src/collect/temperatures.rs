@@ -88,21 +88,25 @@ fn sensor(name: String, temperature_c: Option<f64>) -> Temperature {
     }
 }
 
+const CPU: [&str; 7] = [
+    "cpu",
+    "coretemp",
+    "k10temp",
+    "zenpower",
+    "x86_pkg_temp",
+    "soc-",
+    "soc_",
+];
+const MEMORY: [&str; 4] = ["ddr", "dram", "spd5118", "jc42"];
+const STORAGE: [&str; 4] = ["nvme", "drivetemp", "ufs", "emmc"];
+
 fn kind(name: &str) -> SensorKind {
     let starts = |prefixes: &[&str]| prefixes.iter().any(|p| name.starts_with(p));
-    if starts(&[
-        "cpu",
-        "coretemp",
-        "k10temp",
-        "zenpower",
-        "x86_pkg_temp",
-        "soc-",
-        "soc_",
-    ]) {
+    if starts(&CPU) {
         SensorKind::Cpu
-    } else if starts(&["ddr", "dram", "spd5118", "jc42"]) {
+    } else if starts(&MEMORY) {
         SensorKind::Memory
-    } else if starts(&["nvme", "drivetemp", "ufs", "emmc"]) {
+    } else if starts(&STORAGE) {
         SensorKind::Storage
     } else if starts(&["bat"]) || name.contains("batt") {
         SensorKind::Battery
@@ -164,19 +168,23 @@ mod tests {
         assert_eq!(shown(&sensors), wanted);
     }
 
+    fn chip(tree: &Tree, number: u32, name: &str, inputs: &[(u32, &str)]) {
+        let dir = format!("{HWMON}/hwmon{number}");
+        tree.file(&format!("{dir}/name"), name);
+        for (input, temp) in inputs {
+            tree.file(&format!("{dir}/temp{input}_input"), temp);
+        }
+    }
+
     #[test]
     fn reads_hwmon_but_not_its_copy_of_a_zone() {
         let tree = Tree::new();
         zone(&tree, 0, "acpitz", "30000");
-        tree.file(&format!("{HWMON}/hwmon1/name"), "acpitz")
-            .file(&format!("{HWMON}/hwmon1/temp1_input"), "30000")
-            .link(&format!("{HWMON}/hwmon1/device"), "../../thermal_zone0")
-            .file(&format!("{HWMON}/hwmon2/name"), "k10temp")
-            .file(&format!("{HWMON}/hwmon2/temp1_input"), "52000")
-            .file(&format!("{HWMON}/hwmon2/temp1_label"), "Tctl")
-            .file(&format!("{HWMON}/hwmon2/temp3_input"), "49000")
-            .file(&format!("{HWMON}/hwmon3/name"), "nvme")
-            .file(&format!("{HWMON}/hwmon3/temp1_input"), "35000");
+        chip(&tree, 1, "acpitz", &[(1, "30000")]);
+        chip(&tree, 2, "k10temp", &[(1, "52000"), (3, "49000")]);
+        chip(&tree, 3, "nvme", &[(1, "35000")]);
+        tree.link(&format!("{HWMON}/hwmon1/device"), "../../thermal_zone0")
+            .file(&format!("{HWMON}/hwmon2/temp1_label"), "Tctl");
         let sensors = read(tree.root()).expect("sensors");
         let wanted = [
             ("acpitz", Some(30.0)),
