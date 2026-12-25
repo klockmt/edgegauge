@@ -9,5 +9,6 @@ pub mod plugins;
 pub mod query;
 pub mod series;
 pub mod state;
+pub mod sums;
 #[cfg(test)]
 mod testing;

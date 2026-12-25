@@ -14,3 +14,4 @@ All notable changes to this project are written here, in the form of
 - An optional TOML configuration file, with an example in `config/`.
 - Empty places for reading the machine, judging its state, the history file and the plugins.
 - The figures of a sample under their series ids.
+- Daily sums of plugin figures: energy and time above a limit, per local day.
