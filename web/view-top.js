@@ -3,13 +3,18 @@ import { h } from './dom.js';
 import { STALE_AFTER_S } from './health.js';
 import { icon, levelWord } from './view-parts.js';
 
+// Green while answers come, red once they stopped; before the first one there is nothing to tell.
+function contactOf({ status, ageS, failed }) {
+	if (status && ageS < STALE_AFTER_S) return 'live';
+	return failed ? 'lost' : 'waiting';
+}
+
 export function titleView(model) {
-	const { status, say, ageS, failed, ageText } = model;
+	const { status, say, ageText } = model;
 	const name = status ? (status.machine.name ?? say.words.t('thisMachine')) : 'edgegauge';
-	const lost = failed && (!status || ageS >= STALE_AFTER_S);
 	return [
 		h('p', { class: 'machine-name' }, name),
-		h('p', { class: lost ? 'state attention' : 'state' }, lost ? icon('attention') : null, h('span', null, ageText)),
+		h('p', { class: `state ${contactOf(model)}` }, h('span', { class: 'pixel', 'aria-hidden': 'true' }), h('span', null, ageText)),
 	];
 }
 

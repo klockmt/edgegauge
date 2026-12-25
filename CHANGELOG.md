@@ -76,6 +76,7 @@ All notable changes to this project are written here, in the form of
 - On the network's chart what is sent hangs from the middle, mirroring what is received.
 - The charts have marks to read them by: 20, 40, 60 and 80 for percent and °C, 0 for the network.
 - On a phone the blocks keep a margin from the sides of the screen.
+- A pixel by the age of the figures is green while the page gets answers and red when they stop.
 
 ### Security
 
