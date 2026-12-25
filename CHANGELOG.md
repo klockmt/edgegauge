@@ -47,3 +47,7 @@ All notable changes to this project are written here, in the form of
 - Speeds on the page take the unit that fits them, from kbit/s and kB/s, and keep it through short pauses.
 - The temperatures on the page show the hottest sensor of each kind; the other sensors are folded.
 - The demo has a disk history, so it shows the disk chart.
+- An NVMe drive is shown with its `Composite` temperature, not with a hotter sensor of it.
+- On the AMD processors that shift `Tctl` above the die, the CPU temperature is now `Tdie`.
+- The air temperature a battery gauge reports is no longer shown as the battery's.
+- Drive and memory temperatures are asked of the device at most every 9 s, not every second.

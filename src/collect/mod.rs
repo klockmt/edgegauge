@@ -38,6 +38,7 @@ use network::NetworkReader;
 use processes::ProcessReader;
 use rates::{Monotonic, Stopwatch};
 use services::FailedServices;
+use temperatures::TemperatureReader;
 
 /// What one reading of the machine holds: the parts of `api::Status` that come from the system.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -65,6 +66,7 @@ pub struct Collector {
     disks: DiskReader,
     network: NetworkReader,
     processes: ProcessReader,
+    temperatures: TemperatureReader,
     failed: FailedServices,
     clock: ClockSync,
 }
@@ -83,6 +85,7 @@ impl Collector {
             disks: DiskReader::default(),
             network: NetworkReader::default(),
             processes: ProcessReader::new(rustix::param::page_size() as u64),
+            temperatures: TemperatureReader::default(),
             failed: FailedServices::default(),
             clock: ClockSync::default(),
         }
@@ -106,7 +109,7 @@ impl Collector {
     /// Everything that `/proc` and `/sys` tell by themselves.
     fn read_files(&mut self) -> Reading {
         let now = self.stopwatch.now();
-        let temperatures = temperatures::read(&self.root);
+        let temperatures = self.temperatures.read(&self.root, now);
         let sample = self.cpu.read(&self.root);
         let mut cpu = sample.cpu;
         cpu.temperature_c = temperatures.as_deref().and_then(temperatures::of_cpu);
