@@ -1,9 +1,17 @@
 /* Neutral greys, touch first. Sizes are in rem so that the browser's text size counts. */
 
+/* The Latin part of the Nerd Fonts build, cut with pyftsubset: docs/PAGE.md has the command. */
 @font-face {
-	font-family: Inter;
-	src: url(inter-latin.woff2) format("woff2");
-	font-weight: 100 900;
+	font-family: "JetBrains Mono";
+	src: url(jetbrains-mono-regular.woff2) format("woff2");
+	font-weight: 400;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "JetBrains Mono";
+	src: url(jetbrains-mono-bold.woff2) format("woff2");
+	font-weight: 700;
 	font-display: swap;
 }
 
@@ -58,17 +66,17 @@ html { scroll-padding: calc(var(--bar-height) + .5rem) 0 calc(var(--period-heigh
 body {
 	background: var(--page);
 	color: var(--text);
-	font: 440 .9375rem/1.375rem Inter, system-ui, sans-serif;
+	font: .875rem/1.375rem "JetBrains Mono", ui-monospace, monospace;
 	-webkit-text-size-adjust: 100%;
 	overflow-wrap: break-word;
 }
 
-h1, h2 { color: var(--strong); font-weight: 560; text-wrap: balance; overflow-wrap: anywhere; }
-h1 { font-size: 1.75rem; line-height: 2.125rem; letter-spacing: -.025em; }
-h2 { font-size: 1rem; line-height: 1.375rem; letter-spacing: -.01em; }
+h1, h2 { color: var(--strong); font-weight: 700; text-wrap: balance; overflow-wrap: anywhere; }
+h1 { font-size: 1.75rem; line-height: 2.125rem; }
+h2 { font-size: 1rem; line-height: 1.375rem; }
 ul { list-style: none; padding: 0; }
 button { font: inherit; color: inherit; }
-b { font-weight: 560; }
+b { font-weight: 700; }
 
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* Where the page puts the focus after a touch on a problem. */
@@ -87,9 +95,6 @@ b { font-weight: 560; }
 .attention { --level: var(--warn); }
 .problem { --level: var(--crit); }
 
-/* Tabular figures only where numbers line up: in Inter they also widen the hyphen of a machine name. */
-.head .value, .legend dd, .pairs dd, td, .axis, .since { font-variant-numeric: tabular-nums; }
-
 /* ---- title bar ---- */
 
 .bar {
@@ -101,8 +106,8 @@ b { font-weight: 560; }
 	min-width: 0; padding: .3125rem 1.25rem .375rem; border-radius: 1.5rem;
 	background: var(--fill); border: 1px solid var(--hairline); text-align: center;
 }
-.machine-name { color: var(--strong); font-weight: 560; line-height: 1.1875rem; overflow-wrap: anywhere; }
-.state { display: flex; justify-content: center; align-items: center; gap: .375rem; color: var(--weak); font-size: .8125rem; line-height: 1.0625rem; }
+.machine-name { color: var(--strong); font-weight: 700; line-height: 1.1875rem; overflow-wrap: anywhere; }
+.state { display: flex; justify-content: center; align-items: center; gap: .375rem; color: var(--weak); font-size: .75rem; line-height: 1.0625rem; }
 .state .icon { width: .875rem; height: .875rem; }
 .state.attention { color: var(--level); }
 
@@ -128,7 +133,7 @@ button.row:hover, button.row:active { background: var(--hover); }
 button.row:focus-visible { outline-offset: -3px; }
 .row > span { display: block; min-width: 0; }
 .row .icon { color: var(--level); margin-top: .0625rem; }
-.row .what { color: var(--strong); font-weight: 560; overflow-wrap: anywhere; }
+.row .what { color: var(--strong); font-weight: 700; overflow-wrap: anywhere; }
 .row .since { color: var(--weak); }
 .row .why { grid-column: 2 / -1; overflow-wrap: anywhere; }
 .row b { color: var(--level); }
@@ -138,13 +143,13 @@ button.row:focus-visible { outline-offset: -3px; }
 .metric { padding: 1.375rem 0 0; }
 .head { display: flex; flex-wrap: wrap; align-items: center; column-gap: .75rem; min-height: 1.625rem; padding: 0 var(--edge); }
 .head h2 { min-width: 0; }
-.head .value { margin-left: auto; font-size: 1.25rem; line-height: 1.625rem; font-weight: 530; color: var(--strong); }
+.head .value { margin-left: auto; font-size: 1.25rem; line-height: 1.625rem; font-weight: 700; color: var(--strong); }
 .head.attention .value, .head.problem .value { color: var(--level); }
 .metric > p { padding: .125rem var(--edge) 0; color: var(--weak); text-wrap: pretty; }
 .note, .coverage { color: var(--weak); }
 .metric > .note { padding-top: .75rem; }
 
-.tag { display: inline-flex; align-items: center; gap: .25rem; color: var(--level); font-size: .8125rem; line-height: 1.125rem; font-weight: 560; }
+.tag { display: inline-flex; align-items: center; gap: .25rem; color: var(--level); font-size: .75rem; line-height: 1.125rem; font-weight: 700; }
 .tag .icon { width: .875rem; height: .875rem; color: var(--level); }
 
 /* Edge to edge on the phone, the way the app sets a block of code inside a conversation. */
@@ -153,8 +158,8 @@ button.row:focus-visible { outline-offset: -3px; }
 .line { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .line-1 { stroke: var(--focus); stroke-dasharray: 4 3; }
 .spread { fill: var(--text); opacity: .2; }
-.axis { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .75rem; font-size: .8125rem; line-height: 1.125rem; color: var(--weak); }
-.coverage { margin-top: .25rem; font-size: .8125rem; line-height: 1.125rem; }
+.axis { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .75rem; font-size: .75rem; line-height: 1.125rem; color: var(--weak); }
+.coverage { margin-top: .25rem; font-size: .75rem; line-height: 1.125rem; }
 
 .meter { display: block; height: .25rem; border-radius: .125rem; background: var(--on); overflow: hidden; }
 .meter > span { display: block; height: 100%; border-radius: .125rem; background: var(--text); }
@@ -166,7 +171,7 @@ button.row:focus-visible { outline-offset: -3px; }
 .legend dt { color: var(--weak); display: flex; align-items: center; gap: .5rem; }
 .legend dt::before { content: ""; width: 1rem; border-top: 2px solid var(--text); }
 .legend .key-1::before { border-top: 2px dashed var(--focus); }
-.legend dd { font-size: 1rem; font-weight: 530; }
+.legend dd { font-size: 1rem; font-weight: 700; }
 
 .pairs { padding: 0 var(--edge); }
 .pairs > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1rem; padding: .5625rem 0; }
@@ -198,13 +203,13 @@ details[open] > summary > .icon { transform: rotate(90deg); }
 details > .note { padding: 0 var(--edge); }
 
 table { width: calc(100% - 2 * var(--edge)); margin: 0 var(--edge); border-collapse: collapse; }
-th, td { padding: .5625rem 0 .5625rem .75rem; text-align: right; font-weight: 440; vertical-align: top; }
+th, td { padding: .5625rem 0 .5625rem .75rem; text-align: right; font-weight: 400; vertical-align: top; }
 th:first-child { padding-left: 0; text-align: left; overflow-wrap: anywhere; }
-thead th { color: var(--weak); font-size: .8125rem; line-height: 1.125rem; padding-block: .125rem .375rem; }
+thead th { color: var(--weak); font-size: .75rem; line-height: 1.125rem; padding-block: .125rem .375rem; }
 tbody tr { border-top: 1px solid var(--hairline); }
 th > span, th > small { display: block; }
 td .meter { width: 4rem; max-width: 100%; margin: .3125rem 0 0 auto; }
-small { color: var(--weak); font-size: .8125rem; line-height: 1.125rem; }
+small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 
 /* Old figures: greyer, and the page says how old. */
 .stale .head .value, .stale .legend dd, .stale .pairs dd, .stale td, .stale tbody th, .stale tbody th small { color: var(--faint); }
@@ -221,7 +226,7 @@ small { color: var(--weak); font-size: .8125rem; line-height: 1.125rem; }
 }
 .period label { position: relative; display: grid; cursor: pointer; }
 .period input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.period span { min-height: max(46px, 1.75em); display: grid; place-items: center; border: 1px solid transparent; border-radius: 23px; color: var(--weak); font-weight: 530; }
+.period span { min-height: max(46px, 1.75em); display: grid; place-items: center; border: 1px solid transparent; border-radius: 23px; color: var(--weak); font-weight: 700; }
 .period label:hover span { color: var(--strong); }
 .period input:checked + span { background: var(--on); border-color: var(--chosen); color: var(--strong); }
 .period input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -264,7 +269,7 @@ small { color: var(--weak); font-size: .8125rem; line-height: 1.125rem; }
 	:root { --edge: 2rem; }
 	.bar { justify-content: space-between; padding: .75rem max(2rem, calc((100% - 75rem) / 2 + 2rem)); }
 	.title { padding: 0; background: none; border: 0; text-align: left; }
-	.machine-name { font-size: 1.5rem; line-height: 1.875rem; letter-spacing: -.02em; }
+	.machine-name { font-size: 1.5rem; line-height: 1.875rem; }
 	.state { justify-content: flex-start; font-size: .9375rem; line-height: 1.375rem; }
 	.period { position: static; flex: 0 1 21.25rem; margin: 0; }
 	html { scroll-padding-bottom: 1rem; }
