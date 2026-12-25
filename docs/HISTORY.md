@@ -164,6 +164,9 @@ cargo test --release --lib -- --ignored --nocapture simulated_year
 The year has 150 series: 40 sensors, 9 usage ratios with every sample different, 8 core frequencies, rates, disk bytes
 and 74 plugin figures.
 
+A plugin's boolean is a series of 0 and 1. A day of one, in all four levels together, measured the same day: 2.4 KB
+when it never changes, 3.1 KB when it changes every 10 minutes, 3.9 KB when it changes at every sample.
+
 | Level | Bytes on disk after a year | Files | What it holds then |
 |---|---|---|---|
 | 0 | 16.3 MB | 31 | 7 to 8 days: about 2 MB a day |
