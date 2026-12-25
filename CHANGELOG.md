@@ -27,3 +27,15 @@ All notable changes to this project are written here, in the form of
 - `--help` after any command prints the usage; `schema --help` no longer writes a `--help` directory.
 - In the demo each curve ends at the figure of the chosen state.
 - The check runs the page's tests with `node --test`; `web/tests/` is not embedded in the binary.
+- CPU usage, per core too, load and each core's frequency.
+- Memory and swap.
+- Host name, system, kernel, architecture, uptime and whether the machine is a phone.
+- Temperatures of the thermal zones and hwmon sensors, and the CPU's temperature.
+- Mounted disks, one per device, with the size as `df` counts it and the read and write speed;
+  full read-only images are left out.
+- Physical network interfaces and their speed, the one with the default route first.
+- The busiest processes, by their program name; command lines are never read.
+- Failed systemd units, a service stuck in a restart loop among them, read over D-Bus.
+- Whether the clock is synchronised, read without root.
+- What is wrong with the machine: full disks, low memory, failed services and what plugins report,
+  worst first. A problem is kept for 30 s, so a value around its limit does not flicker.

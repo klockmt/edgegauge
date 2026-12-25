@@ -62,7 +62,8 @@ async fn answers_with_the_latest_sample_and_the_configured_machine() {
     assert_eq!(status.machine.kind, MachineKind::Phone);
     assert_eq!(status.machine.name.as_deref(), Some("given"));
     assert_eq!(status.time.unix_s, now.unix_s());
-    assert_eq!(status.state, State::of(&status.problems));
+    // Of the plugin that timed out.
+    assert_eq!(status.state, State::Attention);
     assert_eq!(status.agent_version, env!("CARGO_PKG_VERSION"));
 }
 
@@ -71,15 +72,11 @@ async fn adds_the_sums_after_the_reported_items() {
     let dir = TempDir::new("agent");
     let (agent, _) = agent(&dir, "");
     let now = Moment::now();
-    // With no synchronised clock the day's sum is unknown, whatever the history holds.
-    let unsynchronised = Reading {
-        clock_synchronised: None,
-        ..reading(5)
-    };
-    agent.record(unsynchronised, phone_plugin(), now).await;
+    agent.record(reading(5), phone_plugin(), now).await;
     let plugins = agent.status_at(now).await.plugins;
     let ids: Vec<&str> = plugins[0].items.iter().map(|i| i.id.as_str()).collect();
     assert_eq!(ids, ["power", "energy_today"]);
+    // The history holds nothing yet, so the day's energy is unknown and not zero.
     assert_eq!(plugins[0].items[1].value, None::<Value>);
     assert_eq!(plugins[1].failure, Some(PluginFailure::Timeout));
     assert!(plugins[1].items.is_empty());
