@@ -1,21 +1,27 @@
 //! Runs the built program: `serve` on loopback, the demo and the real agent, and its errors.
 
+mod common;
+
+use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_edgegauge");
 
 /// A configuration with a free port and nothing outside cargo's directory for tests.
-fn config(label: &str) -> (PathBuf, u16) {
+fn config(label: &str, exec_dirs: &[PathBuf]) -> (PathBuf, u16) {
     let free = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = free.local_addr().unwrap().port();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(label);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("edgegauge.toml");
     let text = format!(
-        "[server]\nport = {port}\n[history]\ndir = {:?}\n[plugins]\nexec_dirs = []\nmetrics_dirs = []\n",
+        "[server]\nport = {port}\n[history]\ndir = {:?}\n[plugins]\nexec_dirs = {exec_dirs:?}\nmetrics_dirs = []\n",
         dir.join("history")
     );
     std::fs::write(&file, text).unwrap();
@@ -30,7 +36,11 @@ struct Server {
 
 impl Server {
     fn start(label: &str, extra: &[&str]) -> Server {
-        let (file, port) = config(label);
+        Server::with_plugins(label, &[], extra)
+    }
+
+    fn with_plugins(label: &str, exec_dirs: &[PathBuf], extra: &[&str]) -> Server {
+        let (file, port) = config(label, exec_dirs);
         let mut child = Command::new(PROGRAM)
             .args(["serve", "--config"])
             .arg(file)
@@ -59,6 +69,12 @@ impl Server {
 
     fn get(&self, path: &str) -> String {
         self.ask("GET", path, "localhost")
+    }
+
+    fn status(&self) -> Value {
+        let answer = self.get("/api/v1/status");
+        let (_, body) = answer.split_once("\r\n\r\n").expect("a body");
+        serde_json::from_str(body).unwrap()
     }
 
     fn stop(mut self) {
@@ -112,6 +128,81 @@ fn serves_the_machine_it_runs_on() {
     );
     assert!(server.get("/healthz").ends_with("ok\n"));
     server.stop();
+}
+
+/// Asks until `ready` gives an answer: the first sample is over after some seconds.
+fn wait_for<T>(mut ready: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Some(answer) = ready() {
+            return answer;
+        }
+        assert!(Instant::now() < deadline, "no answer in time");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The phone's plugin and one that hangs, which writes its pid to `dir`.
+fn phone_and_a_hanging_plugin(dir: &Path) -> PathBuf {
+    let plugins = dir.join("plugins.d");
+    fs::create_dir(&plugins).unwrap();
+    common::phone_plugin(&plugins);
+    let pid_file = dir.join("hanging.pid");
+    let hang = format!("echo $$ > '{}'\nexec sleep 60", pid_file.display());
+    common::script(&plugins, "slow", &hang);
+    plugins
+}
+
+fn still_runs(pid: u32) -> bool {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat"));
+    stat.is_ok_and(|stat| !stat.contains(") Z "))
+}
+
+/// The ids of the fixture's items, then of its sums, as the answer lists them.
+fn expected_items() -> Vec<String> {
+    let fixture = fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/plugin-phone.json"
+    ));
+    let report: Value = serde_json::from_slice(&fixture.unwrap()).unwrap();
+    let ids = |list: &str| report[list].as_array().unwrap().clone();
+    let both = ids("items").into_iter().chain(ids("sums"));
+    both.map(|entry| entry["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn shows_a_plugin_and_its_sums_without_waiting_for_a_hanging_one() {
+    let dir = common::fresh_dir("plugins");
+    let plugins = phone_and_a_hanging_plugin(&dir);
+    let server = Server::with_plugins("plugins-server", &[plugins], &[]);
+    let pid_file = dir.join("hanging.pid");
+    let hanging: u32 = wait_for(|| fs::read_to_string(&pid_file).ok()?.trim().parse().ok());
+    let during = server.status();
+    assert!(still_runs(hanging), "the answer waited for the plugin");
+    assert_eq!(during["plugins"], Value::Array(Vec::new()));
+    let status = wait_for(|| Some(server.status()).filter(|s| s["plugins"][1].is_object()));
+    assert_the_phone_and_a_timeout(&status);
+    server.stop();
+}
+
+fn assert_the_phone_and_a_timeout(status: &Value) {
+    let (phone, slow) = (&status["plugins"][0], &status["plugins"][1]);
+    assert_eq!(
+        (&phone["id"], &phone["failure"]),
+        (&"phone".into(), &Value::Null)
+    );
+    let items = phone["items"].as_array().unwrap().iter();
+    let ids: Vec<&str> = items.map(|item| item["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, expected_items());
+    assert!(
+        ids.ends_with(&["energy_today", "above_limit_today"]),
+        "{ids:?}"
+    );
+    assert_eq!(
+        (&slow["id"], &slow["failure"]),
+        (&"slow".into(), &"timeout".into())
+    );
 }
 
 #[test]

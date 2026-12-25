@@ -1,12 +1,16 @@
 //! Runs one exec plugin: a clean environment, its own process group, a time limit and a cap on
 //! what it may print. Whatever it leaves behind in its group is ended with it.
 
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{Child, Command};
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::time;
 
 use super::{Failed, Limits};
@@ -30,7 +34,7 @@ pub(super) async fn run(program: PathBuf, limits: Limits) -> Run {
         Ok(child) => child,
         Err(e) => return not_started(&e),
     };
-    let mut group = Group(child.id());
+    let mut group = Group(child.id().and_then(group_of));
     let mut errors = Vec::new();
     let talk = talk(&mut child, &mut group, limits.max_bytes, &mut errors);
     let output = match time::timeout(limits.timeout, talk).await {
@@ -61,7 +65,7 @@ fn command(program: &Path) -> Command {
     command
 }
 
-fn not_started(error: &std::io::Error) -> Run {
+fn not_started(error: &io::Error) -> Run {
     let why = format!("cannot start: {error}");
     Run {
         report: Err(Failed::new(PluginFailure::ExitStatus, why)),
@@ -86,18 +90,25 @@ async fn talk(
     errors: &mut Vec<u8>,
 ) -> Result<Vec<u8>, Failed> {
     let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-    let ended = async {
-        let status = child.wait().await;
-        // A process left behind would hold the pipes open.
-        group.end();
-        status.map_err(|e| Failed::new(PluginFailure::ExitStatus, format!("cannot wait: {e}")))
-    };
-    let (output, (), status) =
-        tokio::try_join!(read_capped(stdout, cap), keep_head(stderr, errors), ended)?;
+    let (output, (), status) = tokio::try_join!(
+        read_capped(stdout, cap),
+        keep_head(stderr, errors),
+        end_of(child, group)
+    )?;
     if !status.success() {
         return Err(Failed::new(PluginFailure::ExitStatus, status.to_string()));
     }
     Ok(output)
+}
+
+/// How the plugin ended, once whatever it left in its group is ended too.
+async fn end_of(child: &mut Child, group: &mut Group) -> Result<ExitStatus, Failed> {
+    // A process left behind would hold the pipes open.
+    group.end_after_leader().await;
+    let status = child.wait().await;
+    // Only if the end could not be watched: nothing is left to do otherwise.
+    group.end();
+    status.map_err(|e| Failed::new(PluginFailure::ExitStatus, format!("cannot wait: {e}")))
 }
 
 /// Fails as soon as more than `cap` bytes came, without reading the rest.
@@ -126,12 +137,25 @@ async fn keep_head(pipe: Option<impl AsyncRead + Unpin>, head: &mut Vec<u8>) -> 
 }
 
 /// The plugin's process group, ended once: by hand, or when a run is cancelled.
-struct Group(Option<u32>);
+struct Group(Option<Pid>);
 
 impl Group {
+    /// Ends what the plugin left behind as soon as it has ended itself, and before it is reaped:
+    /// until then its number, which is the group's, cannot be given to another process.
+    async fn end_after_leader(&mut self) {
+        if let Some(leader) = self.0
+            && ended(leader).await.is_ok()
+        {
+            self.end();
+        }
+    }
+
     fn end(&mut self) {
-        if let Some(target) = self.0.take().and_then(group_target) {
-            kill(&target);
+        let Some(group) = self.0.take() else { return };
+        match kill_process_group(group, Signal::KILL) {
+            // Already empty.
+            Ok(()) | Err(Errno::SRCH) => {}
+            Err(error) => log::error("plugin_kill_failed", &error),
         }
     }
 }
@@ -142,25 +166,21 @@ impl Drop for Group {
     }
 }
 
-/// How `kill` names a group. Never 0 or 1: those would mean our own group and every process.
-fn group_target(pgid: u32) -> Option<String> {
-    (pgid > 1).then(|| format!("-{pgid}"))
+/// The group a child leads. Never 1: signalling it would reach every process.
+fn group_of(pid: u32) -> Option<Pid> {
+    let pid = i32::try_from(pid).ok().and_then(Pid::from_raw);
+    pid.filter(|pid| !pid.is_init())
 }
 
-/// std has no safe call to signal a group and `libc` is not a dependency, so the shell's own
-/// `kill` does it. Busybox's does not take `--`.
-fn kill(target: &str) {
-    let mut shell = std::process::Command::new("/bin/sh");
-    shell
-        .args(["-c", "kill -9 \"$1\"", "sh", target])
-        .env_clear()
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    // It fails when the group is already empty, which is the usual case.
-    if let Err(error) = shell.status() {
-        log::error("plugin_kill_failed", &error);
+/// Waits for our child to end without reaping it.
+async fn ended(child: Pid) -> io::Result<()> {
+    // Listens before the first look, so that an end between the two is not missed.
+    let mut children = signal(SignalKind::child())?;
+    let look = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    while waitid(WaitId::Pid(child), look)?.is_none() {
+        children.recv().await;
     }
+    Ok(())
 }
 
 /// Waits for the killed process, so that no zombie stays. Gives it back if it does not end.
