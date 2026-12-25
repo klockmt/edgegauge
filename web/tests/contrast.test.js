@@ -30,6 +30,7 @@ const GROUNDS = ['page', 'band', 'fill', 'hover'];
 const MARKS = [
 	['focus', 'page'],
 	['focus', 'band'],
+	['lit', 'page'],
 	['lit', 'panel'],
 	['focus', 'panel'],
 	['faint', 'panel'],

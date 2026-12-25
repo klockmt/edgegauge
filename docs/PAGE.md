@@ -39,6 +39,8 @@ It shows the health of a few small servers to one person, who opens it mostly on
     --unicodes=U+0020-007E,U+00A0-017F,U+2010-2015,U+2018-201F,U+2022,U+2026,U+2032,U+2033,U+20AC,U+2190-2193,U+2212,U+2260,U+2264,U+2265
   ```
 
+- A pixel by the age of the figures: green while answers come, red after 5 s without one, grey while connecting. The
+  text beside it says the same.
 - No logs section.
 
 ## What the mockup does not show yet

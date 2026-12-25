@@ -114,8 +114,10 @@ b { font-weight: 700; }
 }
 .machine-name { color: var(--strong); font-weight: 700; line-height: 1.1875rem; overflow-wrap: anywhere; }
 .state { color: var(--weak); }
-.state .icon { width: .875rem; height: .875rem; margin-right: .375rem; vertical-align: -.125rem; }
-.state.attention { color: var(--level); }
+.pixel { display: inline-block; width: .5rem; height: .5rem; margin-right: .5rem; vertical-align: .0625rem; background: var(--faint); }
+.live .pixel { background: var(--lit); }
+.lost .pixel { background: var(--crit); }
+.state.lost { color: var(--crit); }
 
 /* ---- the answer ---- */
 

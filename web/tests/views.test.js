@@ -128,6 +128,17 @@ test('old figures keep their problems and end the chart at the last reading', ()
 	assert.match(textOf(byId(detailView(old), 'sec-system')), /Was up for/);
 });
 
+test('the pixel by the age tells whether answers come', () => {
+	const contact = (status, options) => titleView(model(status, options))[1].attrs.class;
+	const status = fixture('status-problem');
+	assert.equal(contact(status), 'state live');
+	assert.equal(contact(status, { ageS: 4, failed: true }), 'state live');
+	assert.equal(contact(status, { ageS: 5, failed: true }), 'state lost');
+	assert.equal(contact(status, { ageS: 60 }), 'state waiting');
+	assert.equal(contact(null), 'state waiting');
+	assert.equal(contact(null, { failed: true }), 'state lost');
+});
+
 test('before the first answer there is a sentence over still grey lines', () => {
 	const loading = view(null);
 	assert.equal(textOf(loading), 'Asking the agent for its figures…');
