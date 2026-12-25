@@ -21,3 +21,4 @@ All notable changes to this project are written here, in the form of
 - Made-up figures of every situation in `fixtures/`.
 - Answers from the fixtures, for building the page without a machine.
 - `edgegauge serve`: loopback by default, never a wildcard address, the history flushed on SIGTERM.
+- A guide for development, with who owns which file, in `docs/DEVELOPMENT.md`.

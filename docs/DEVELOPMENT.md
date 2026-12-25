@@ -1,0 +1,92 @@
+# Development
+
+## Build, check, run
+
+Rust stable (edition 2024) and `node` (only to syntax-check the page's scripts).
+
+```sh
+scripts/check                              # format, clippy, tests, page scripts, private data
+cargo run -- serve --demo fixtures         # http://127.0.0.1:8470 with made-up figures
+cargo run -- serve --demo fixtures --demo-state problem   # or attention, first-run, nulls
+cargo run -- serve                         # the machine you are on
+cargo run -- schema schema                 # rewrite schema/*.json after changing a type
+```
+
+`scripts/check` is the one check: run it before every commit and push. To change the port, copy
+[`config/edgegauge.example.toml`](../config/edgegauge.example.toml) and pass it with `--config`.
+
+The page is embedded when the binary is built: after editing `web/`, stop the server and run it again.
+
+A plain release build keeps the build machine's paths, the user name among them, in its panic
+messages. For a binary that leaves your machine:
+
+```sh
+RUSTFLAGS="--remap-path-prefix=$HOME=/build" cargo build --release
+```
+
+In the demo, a `period` query answers the fixture of that period moved to end now; a `from`/`to`
+query, and the states `first-run` and `nulls`, answer gaps. The history fixtures belong to the `ok`
+figures whatever the state.
+
+## Who owns which file
+
+The four lots change only their own files. Each contract is written at the top of its module.
+
+| Owner | Files | What it does |
+|---|---|---|
+| B, reading the system | `src/collect/`, `src/state.rs`, `Cargo.toml`, `Cargo.lock` | Reads `/proc`, `/sys`, D-Bus; decides problems and `since_s` |
+| C, history | `src/history/` | The history file, its levels, limit and queries |
+| D, page | `web/`, new `fixtures/status-*.json` | The page |
+| E, plugins | `src/plugins/` | Runs exec plugins, reads `metrics.d` |
+| Base | everything else: `src/*.rs` (API types, series, queries, config, server, agent, sums, demo, CLI), `src/server/`, `build.rs`, `schema/`, the other `fixtures/`, `tests/`, `scripts/` | The contracts and the wiring |
+
+- **A base file needs a change** (a new figure, series or problem code): one person makes it in its
+  own commit, with schema and fixtures, and the others merge it. Do not patch it inside a lot.
+- **Dependencies**: only B adds them (it needs `zbus_systemd`, and a crate for `statvfs`, as std has
+  none and `unsafe` is forbidden). `tokio` already has `process`, `io-util`, `time` and `sync` for
+  the others. If C or E need a crate, ask B.
+- **`CHANGELOG.md`** is everyone's: `.gitattributes` merges both sides' lines.
+- A new module's tests go in the module; `crate::testing::TempDir` gives them a directory.
+- External things (D-Bus, `statvfs`, a clock) sit behind a small trait in the lot that needs them,
+  with a named fake in its tests. Tests need no network and no root.
+
+## How the parts meet
+
+```
+Collector::read ─┐                      ┌─ GET /api/v1/status
+Plugins::collect ┼─> Agent (agent.rs) ──┼─ GET /api/v1/history
+History <────────┘   Judge, sums        └─ GET /api/v1/capabilities      (server::Source)
+```
+
+Every 10 s the sampler reads the machine and the plugins. The agent records the figures under their
+series ids, computes the plugins' daily sums from the history and judges the result. A status request
+reads the machine again, at most about once a second, and judges that reading too; plugin figures
+are those of the latest sample. The server only knows `server::Source`, which the agent, the demo
+and the tests' fake implement.
+
+## For the page (lot D)
+
+- Files under `web/` are embedded as they are and served by their path; `/` is `index.html`. A new
+  extension needs a line in `build.rs` (a base file).
+- The Content Security Policy allows only the agent's own files: no inline script or style, no
+  `style` attribute. Setting `element.style.width` from a script is allowed.
+- Words are the page's job: the API sends codes (`problems[].code`, `section`, `unit`,
+  `plugins[].failure`), and only plugins send texts, in `en` and `pt-BR`. Show an unknown code
+  generically, so that a newer agent does not break the page.
+- `null` reads "no data". A list that is `null` could not be read; an empty one was read and is empty.
+
+## Adding a figure, from reader to page
+
+1. **Type** (`src/api.rs`, base): an `Option` field with its unit in the name (`fan_rpm`).
+2. **Reader** (`src/collect/`): fill it from a file under the collector's root, with a test that uses
+   a made-up tree. What cannot be read stays `None`. A field of an existing struct reaches the answer
+   by itself; a new top-level part also needs a line in `status_of` (`src/agent.rs`, base).
+3. **History** (`src/series.rs`, base), if it is charted: a `SeriesId` variant, its text in both
+   directions, and a line in `points`.
+4. **State** (`src/state.rs`), if it can be wrong: the rule. A new kind of problem needs a
+   `ProblemCode` (`src/api.rs`).
+5. **Contract**: `cargo run -- schema schema`, and add the field to `fixtures/status-*.json`
+   (the tests fail until both are done).
+6. **Page** (`web/`): show it, in both languages, with "no data" for `null`.
+
+A figure that only one device has is not added here: it belongs in that device's plugin.
