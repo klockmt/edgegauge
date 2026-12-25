@@ -2,8 +2,8 @@
 
 ## Build, check, run
 
-Rust stable (edition 2024), `node` (only to check and test the page's scripts), and `python3` with `jq`
-(only for the tests of `scripts/`).
+Rust stable (edition 2024), `node` (only to check and test the page's scripts), and `python3`, `jq` and
+`curl` (only for the tests of `scripts/`).
 
 ```sh
 scripts/check                              # format, clippy, tests, the page's scripts and tests, private data
@@ -38,11 +38,12 @@ cargo test --locked --release --target aarch64-unknown-linux-musl
 
 ## The service
 
-`scripts/check` only guards what `packaging/` says. After changing the unit, or how the agent finds
-its address, run it for real (rootless `podman`, about 15 minutes):
+`scripts/check` only guards what `packaging/` says, and attacks a debug agent on loopback with little
+load (`scripts/test-limits`, with `tests/service/attack.py`). After changing the unit, how the agent
+listens, or what bounds a request, run the service for real and at full load (rootless `podman`):
 
 ```sh
-scripts/test-service           # alpine (musl, like the phone) and oracle (like the VM)
+scripts/test-service           # alpine (musl, like the phone) and oracle (like the VM), about 25 min
 scripts/test-service-vm        # KVM, 1 GB image: the address filter, SELinux, the clock, a reboot
 ```
 

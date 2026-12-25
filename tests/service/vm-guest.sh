@@ -91,6 +91,7 @@ clock() {
 	eventually 12 'it listens once the address exists' 'curl -sf http://$tailnet4:8470/healthz'
 	sleep 15
 	check 'the wrong clock is reported as not synchronised' 'answer | grep -q "\"clock_synchronised\":false"'
+	eventually 50 'timedated is let stop while the clock is not set' '! systemctl is-active -q systemd-timedated'
 	systemctl stop edgegauge
 	check 'and nothing of it is written' '[ "$(history_bytes)" = 0 ]'
 	systemctl start edgegauge
@@ -256,10 +257,18 @@ first_boot() {
 	curl -s http://$tailnet4:8470/api/v1/capabilities | grep -o '"oldest_unix_s":[0-9]*' >/root/oldest
 }
 
+# The end of the previous boot's journal only: that boot crashes the service on purpose.
+stopped_cleanly() {
+	local end
+	end=$(journalctl -b -1 -u edgegauge -o cat | tail -3)
+	echo "$end" | grep -vE '^\{' | sed 's/^/        /'
+	check 'it stopped cleanly at shutdown' \
+		'grep -q "Deactivated successfully" <<<"$end" && ! grep -qE "history_flush_failed|Failed with result" <<<"$end"'
+}
+
 after_reboot() {
 	check 'it started at boot, before the tailnet' 'systemctl is-active -q edgegauge && ! ss -ltnH "sport = :8470" | grep -q .'
-	check 'it stopped cleanly at shutdown' \
-		'journalctl -b -1 -u edgegauge | grep -q "Deactivated successfully" && ! journalctl -b -1 -u edgegauge | grep -qE "history_flush_failed|Failed with result"'
+	stopped_cleanly
 	tailnet_up
 	eventually 12 'it listens once the address is back' 'curl -sf http://$tailnet4:8470/healthz'
 	check 'the history is older than the boot' \

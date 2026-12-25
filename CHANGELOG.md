@@ -66,7 +66,7 @@ All notable changes to this project are written here, in the form of
   with no path of the build machine in it.
 - How to install, check, update, go back and remove, in `docs/INSTALL.md`.
 - `scripts/test-service` and `scripts/test-service-vm` run the service in containers and in a
-  virtual machine, without root.
+  virtual machine, without root; the first also attacks it at full load under the unit's limits.
 
 ### Security
 
