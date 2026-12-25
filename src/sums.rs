@@ -4,6 +4,9 @@
 //! for one sample interval. So a day with holes adds up to less, never to a guess. A day without
 //! any sample has no sum (`null`).
 //!
+//! A time above a limit may count only while a boolean item is true (`while`): a moment at which
+//! it was false counts as zero, one at which it could not be read as nothing recorded.
+//!
 //! Reading a whole day every 10 s is too much for a phone, so each sum is read from the history
 //! once and then follows the samples. It is read again on a new local day, when the plugin declares
 //! it differently, and when the samples do not simply move forward: the clock was set back, or a
@@ -90,6 +93,15 @@ impl Integral {
 struct Reads {
     value: SeriesId,
     limit: Option<SeriesId>,
+    only_while: Option<SeriesId>,
+}
+
+/// What the other series of a sum held at the moment of a value.
+#[derive(Debug, Clone, Copy)]
+struct Beside {
+    limit: Option<f64>,
+    /// The `while` item: 1 for true.
+    flag: Option<f64>,
 }
 
 impl Reads {
@@ -98,23 +110,46 @@ impl Reads {
             plugin: plugin.to_owned(),
             item: item.clone(),
         };
-        let (value, limit) = match sum {
-            Sum::DailyEnergy { power, .. } => (power, None),
-            Sum::DailyTimeAbove { item, limit, .. } => (item, Some(limit)),
+        let (value, limit, only_while) = match sum {
+            Sum::DailyEnergy { power, .. } => (power, None, None),
+            Sum::DailyTimeAbove {
+                item,
+                limit,
+                only_while,
+                ..
+            } => (item, Some(limit), only_while.as_ref()),
         };
         Reads {
             value: series(value),
             limit: limit.map(series),
+            only_while: only_while.map(series),
         }
     }
 
     /// What a sample adds per second: its watts for energy; 1 or 0 for the time above a limit, and
-    /// nothing at a moment without the limit.
-    fn rate(&self, value: f64, limit: Option<f64>) -> Option<f64> {
-        match self.limit {
-            None => Some(value),
-            Some(_) => limit.map(|limit| f64::from(u8::from(value > limit))),
+    /// nothing at a moment without the limit or, where one is named, without the `while` item.
+    fn rate(&self, value: f64, beside: Beside) -> Option<f64> {
+        if self.limit.is_none() {
+            return Some(value);
         }
+        let counts = match self.only_while {
+            None => true,
+            Some(_) => beside.flag? == 1.0,
+        };
+        let above = value > beside.limit?;
+        Some(f64::from(u8::from(counts && above)))
+    }
+}
+
+/// A series the sum compares with, by the time of its samples; empty where there is none.
+async fn by_time(
+    history: &impl Recorded,
+    id: Option<&SeriesId>,
+    (start, end): (i64, i64),
+) -> io::Result<HashMap<i64, f64>> {
+    match id {
+        Some(id) => Ok(history.raw(id, start, end).await?.into_iter().collect()),
+        None => Ok(HashMap::new()),
     }
 }
 
@@ -146,15 +181,17 @@ impl Total {
         let (start, end) = day;
         let values = history.raw(&reads.value, start, start + LOOK_AHEAD_S);
         let values = values.await?;
-        let limits: HashMap<i64, f64> = match &reads.limit {
-            Some(id) => history.raw(id, start, end).await?.into_iter().collect(),
-            None => HashMap::new(),
-        };
+        let limits = by_time(history, reads.limit.as_ref(), day).await?;
+        let flags = by_time(history, reads.only_while.as_ref(), day).await?;
         let mut total = Total::empty(reads, start);
         for (time, value) in values {
             total.latest = total.latest.max(time);
             if time < end {
-                total.count(time, value, limits.get(&time).copied());
+                let beside = Beside {
+                    limit: limits.get(&time).copied(),
+                    flag: flags.get(&time).copied(),
+                };
+                total.count(time, value, beside);
             } else {
                 total.whole = false;
             }
@@ -162,8 +199,8 @@ impl Total {
         Ok(total)
     }
 
-    fn count(&mut self, time: i64, value: f64, limit: Option<f64>) {
-        self.integral.push(time, self.reads.rate(value, limit));
+    fn count(&mut self, time: i64, value: f64, beside: Beside) {
+        self.integral.push(time, self.reads.rate(value, beside));
     }
 
     /// Takes in a new sample; `false` when the total cannot be carried on and must be read again.
@@ -177,8 +214,11 @@ impl Total {
             found.map(|&(_, value)| value)
         };
         if let Some(value) = find(&self.reads.value) {
-            let limit = self.reads.limit.as_ref().and_then(find);
-            self.count(sample.unix_s, value, limit);
+            let beside = Beside {
+                limit: self.reads.limit.as_ref().and_then(find),
+                flag: self.reads.only_while.as_ref().and_then(find),
+            };
+            self.count(sample.unix_s, value, beside);
         }
         true
     }

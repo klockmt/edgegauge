@@ -99,7 +99,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Seconds of the day during which the item `item` was above the item `limit` (same unit).",
+          "description": "Seconds of the day during which the item `item` was above the item `limit` (same unit) and,\nwhere `while` names one, the boolean item was true.",
           "properties": {
             "id": {
               "pattern": "^[a-z0-9_]{1,64}$",
@@ -117,6 +117,13 @@
             },
             "limit": {
               "type": "string"
+            },
+            "while": {
+              "description": "A boolean item of this report: only the moments at which it is true count.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
