@@ -12,6 +12,9 @@ export function ageSeconds(since, now) {
 	return Math.floor(Math.max(0, now.mono - since.mono, now.wall - since.wall) / 1000);
 }
 
+/** The browser tab's title: the machine first, so that it shows in a narrow tab. */
+export const pageTitle = (status) => (status?.machine.name ? `${status.machine.name}, edgegauge` : 'edgegauge');
+
 /** `state` is `{ status, answeredAt, failed, period }`, `say` is `{ words, format }`. */
 export function modelOf(state, say, now, history) {
 	const ageS = ageSeconds(state.answeredAt, now);

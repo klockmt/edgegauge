@@ -25,6 +25,15 @@ export class FakeTimers {
 		return this.next++;
 	}
 
+	setInterval(run, ms) {
+		this.queue.set(this.next, { run, due: this.at + ms, every: ms });
+		return this.next++;
+	}
+
+	clearInterval(id) {
+		this.queue.delete(id);
+	}
+
 	clearTimeout(id) {
 		this.queue.delete(id);
 	}
@@ -36,6 +45,7 @@ export class FakeTimers {
 			const [id, timer] = [...this.queue].filter(([, t]) => t.due <= end).sort((a, b) => a[1].due - b[1].due)[0] ?? [];
 			if (!timer) break;
 			this.queue.delete(id);
+			if (timer.every) this.queue.set(id, { ...timer, due: timer.due + timer.every });
 			this.at = timer.due;
 			timer.run();
 		}
@@ -83,6 +93,10 @@ export class FakeElement extends FakeText {
 		this.childNodes.splice(at, 0, child);
 		child.parentNode = this;
 		return child;
+	}
+
+	contains(node) {
+		return node === this || this.childNodes.some((child) => child.contains?.(node));
 	}
 
 	closest(name) {

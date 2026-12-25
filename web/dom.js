@@ -90,3 +90,11 @@ export function reveal(document, id) {
 	target.scrollIntoView({ block: 'start' });
 	target.focus({ preventScroll: true });
 }
+
+/** Runs `move`, which puts `element` elsewhere in the document, and gives back the focus it held. */
+export function keepingFocus(element, move) {
+	const active = element.ownerDocument.activeElement;
+	const held = element.contains(active) ? active : null;
+	move();
+	held?.focus();
+}

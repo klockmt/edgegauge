@@ -1,11 +1,10 @@
 // Wires the page to the document: asks the agent while the page is seen, and draws what it knows.
 import { fetchJson, readStatus } from './agent.js';
-import { h, patch, reveal } from './dom.js';
+import { h, keepingFocus, patch, reveal } from './dom.js';
 import { createFormat } from './format.js';
 import { createHistory } from './history.js';
-import { modelOf } from './model.js';
-import { createPoller } from './poll.js';
-import { wantedSeries } from './series.js';
+import { modelOf, pageTitle } from './model.js';
+import { createSession } from './session.js';
 import { detailView } from './view.js';
 import { titleView } from './view-top.js';
 import { createWords, pickLanguage } from './words.js';
@@ -20,9 +19,7 @@ const periodBox = document.getElementById('period');
 // In em, so that a larger text size gives the phone's layout sooner.
 const wide = matchMedia('(min-width: 56.25em) and (min-height: 31.25em)');
 
-const state = { status: null, answeredAt: null, failed: false, period: '1h' };
 let say = null;
-let ticking = null;
 
 const clock = () => ({ mono: performance.now(), wall: Date.now() });
 
@@ -31,63 +28,31 @@ const history = createHistory({
 	now: () => Date.now(),
 });
 
-function render() {
+function render(state) {
 	const model = modelOf(state, say, clock(), history.get(state.period));
 	patch(title, titleView(model));
 	patch(main, detailView(model));
 	main.classList.toggle('stale', model.old);
-	const name = state.status?.machine.name;
-	document.title = name ? `${name}, edgegauge` : 'edgegauge';
+	document.title = pageTitle(state.status);
 }
 
-function askHistory() {
-	if (!state.status || state.failed || document.hidden) return;
-	history.refresh(state.period, wantedSeries(state.status))?.then(render);
-}
-
-function answered(status) {
-	if (state.failed) history.expire();
-	Object.assign(state, { status, answeredAt: clock(), failed: false });
-	render();
-	askHistory();
-}
-
-function unanswered() {
-	state.failed = true;
-	render();
-}
-
-const poller = createPoller({
+const session = createSession({
 	request: async (signal) => readStatus(await fetchJson('api/v1/status', signal)),
-	onResult: answered,
-	onFailure: unanswered,
+	history,
+	draw: render,
+	hidden: () => document.hidden,
+	now: clock,
 	timers: {
 		performance,
 		setTimeout: (run, ms) => setTimeout(run, ms),
 		clearTimeout: (id) => clearTimeout(id),
+		setInterval: (run, ms) => setInterval(run, ms),
+		clearInterval: (id) => clearInterval(id),
 	},
 });
 
-// Hidden, the page asks nothing; seen again, it shows the age of what it has and asks at once.
-function watch() {
-	clearInterval(ticking);
-	if (document.hidden) return poller.stop();
-	render();
-	poller.start();
-	ticking = setInterval(() => {
-		render();
-		askHistory();
-	}, 1000);
-}
-
-function choose(period) {
-	state.period = period;
-	render();
-	askHistory();
-}
-
 function periodChoice(period) {
-	const input = h('input', { type: 'radio', name: 'period', value: period, checked: period === state.period });
+	const input = h('input', { type: 'radio', name: 'period', value: period, checked: period === session.state.period });
 	return h('label', { key: period }, input, h('span', null, say.words.t(`period${period}`)));
 }
 
@@ -101,11 +66,7 @@ function speak() {
 
 // Tab follows what is seen: in the bar on a wide screen, after the content where it sits below.
 function placePeriods() {
-	// Moving an element drops the focus it holds.
-	const held = periodBox.contains(document.activeElement) ? document.activeElement : null;
-	if (wide.matches) bar.append(periodBox);
-	else main.after(periodBox);
-	held?.focus();
+	keepingFocus(periodBox, () => (wide.matches ? bar.append(periodBox) : main.after(periodBox)));
 }
 
 // The bar and the period control stay on screen: scrolling to a section must clear both.
@@ -120,14 +81,14 @@ placePeriods();
 const sizes = new ResizeObserver(measure);
 [bar, periodBox].forEach((element) => sizes.observe(element));
 wide.addEventListener('change', placePeriods);
-periodBox.addEventListener('change', (event) => choose(event.target.value));
+periodBox.addEventListener('change', (event) => session.choose(event.target.value));
 main.addEventListener('click', (event) => {
 	const button = event.target.closest('[data-goto]');
 	if (button) reveal(document, button.dataset.goto);
 });
 addEventListener('languagechange', () => {
 	speak();
-	render();
+	session.show();
 });
-document.addEventListener('visibilitychange', watch);
-watch();
+document.addEventListener('visibilitychange', () => session.watch());
+session.watch();
