@@ -56,3 +56,5 @@ All notable changes to this project are written here, in the form of
 - A battery or charger temperature is told by the type of its power supply and listed once; a sensor
   is no longer taken for one because of its name.
 - The Wi-Fi chip of a Qualcomm phone is asked its temperature at most every 9 s.
+- `serve --address tailnet` listens on the addresses of `tailscale0`, IPv4 and IPv6, waits for them,
+  follows them when they change and never listens anywhere else; sampling starts without them.

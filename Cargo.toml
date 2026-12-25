@@ -10,6 +10,8 @@ publish = false
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 # The local day of the daily sums needs the time zone, which std does not read.
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+# The addresses of an interface, which std does not list.
+nix = { version = "0.32", default-features = false, features = ["net"] }
 # Calls std lacks, as unsafe code is forbidden here: the size of a filesystem and of a page, the
 # monotonic clock that systemd stamps with, and signalling an exec plugin's process group.
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "process", "std", "time"] }

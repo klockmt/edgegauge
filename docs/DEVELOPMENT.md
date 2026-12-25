@@ -9,6 +9,7 @@ scripts/check                              # format, clippy, tests, the page's s
 cargo run -- serve --demo fixtures         # http://127.0.0.1:8470 with made-up figures
 cargo run -- serve --demo fixtures --demo-state problem   # or attention, first-run, nulls
 cargo run -- serve                         # the machine you are on
+cargo run -- serve --address tailnet       # on the addresses of tailscale0, as installed
 cargo run -- schema schema                 # rewrite schema/*.json after changing a type
 ```
 

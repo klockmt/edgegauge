@@ -1,0 +1,153 @@
+use std::sync::Mutex;
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::{Instant, sleep};
+
+use super::*;
+use crate::api::{Capabilities, HistoryAnswer, Status};
+use crate::query::HistoryQuery;
+
+struct FakeSource;
+
+impl Source for FakeSource {
+    async fn status(&self) -> Status {
+        Status::default()
+    }
+
+    async fn history(&self, _: HistoryQuery) -> Option<HistoryAnswer> {
+        None
+    }
+
+    async fn capabilities(&self) -> Capabilities {
+        Capabilities::new(Vec::new(), None, false)
+    }
+}
+
+/// A tailnet whose addresses the test sets. Every address of `127/8` is on the loopback.
+#[derive(Clone, Default)]
+struct FakeTailnet(Arc<Mutex<Vec<&'static str>>>);
+
+impl FakeTailnet {
+    fn set(&self, addresses: &[&'static str]) {
+        *self.0.lock().unwrap() = addresses.to_vec();
+    }
+}
+
+impl Addresses for FakeTailnet {
+    fn current(&mut self) -> io::Result<BTreeSet<IpAddr>> {
+        let addresses = self.0.lock().unwrap();
+        Ok(addresses.iter().map(|a| a.parse().unwrap()).collect())
+    }
+}
+
+fn service() -> Service<FakeSource> {
+    Service {
+        source: Arc::new(FakeSource),
+        hostname: Some("moto".to_owned()),
+    }
+}
+
+/// A port that was free a moment ago.
+fn free_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+/// The status line of `GET /healthz`, `None` when nothing listens there.
+async fn get(address: &str, port: u16, host: &str) -> Option<String> {
+    let mut stream = TcpStream::connect((address, port)).await.ok()?;
+    let request = format!("GET /healthz HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.ok()?;
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.ok()?;
+    answer.lines().next().map(str::to_owned)
+}
+
+/// Asks until the answer is the wanted one.
+async fn until(address: &str, port: u16, wanted: Option<&str>) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while get(address, port, "moto").await.as_deref() != wanted {
+        assert!(Instant::now() < deadline, "{address}: not {wanted:?}");
+        sleep(Duration::from_millis(5)).await;
+    }
+}
+
+const OK: Option<&str> = Some("HTTP/1.1 200 OK");
+
+/// Follows the fake tailnet until the returned guard is dropped.
+fn following(tailnet: &FakeTailnet, port: u16) -> Open {
+    let mut tailnet = tailnet.clone();
+    let every = Duration::from_millis(5);
+    Open(tokio::spawn(async move {
+        let followed = follow(&mut tailnet, port, Arc::new(service()), every).await;
+        panic!("stopped following: {followed:?}");
+    }))
+}
+
+#[tokio::test]
+async fn listens_when_an_address_appears_and_stops_when_it_leaves() {
+    let (tailnet, port) = (FakeTailnet::default(), free_port());
+    let _following = following(&tailnet, port);
+    sleep(Duration::from_millis(30)).await;
+    assert_eq!(get("127.0.0.2", port, "moto").await, None);
+    tailnet.set(&["127.0.0.2"]);
+    until("127.0.0.2", port, OK).await;
+    assert_eq!(get("127.0.0.1", port, "moto").await, None, "no wildcard");
+    tailnet.set(&["127.0.0.3"]);
+    until("127.0.0.3", port, OK).await;
+    until("127.0.0.2", port, None).await;
+    tailnet.set(&[]);
+    until("127.0.0.3", port, None).await;
+    tailnet.set(&["127.0.0.3"]);
+    until("127.0.0.3", port, OK).await;
+}
+
+#[tokio::test]
+async fn answers_each_address_for_its_own_names() {
+    let (tailnet, port) = (FakeTailnet::default(), free_port());
+    tailnet.set(&["127.0.0.2", "127.0.0.3"]);
+    let _following = following(&tailnet, port);
+    until("127.0.0.2", port, OK).await;
+    until("127.0.0.3", port, OK).await;
+    for host in ["moto.tail1.ts.net", "127.0.0.2"] {
+        assert_eq!(get("127.0.0.2", port, host).await.as_deref(), OK, "{host}");
+    }
+    let foreign = get("127.0.0.2", port, "example.com").await;
+    assert_eq!(foreign.as_deref(), Some("HTTP/1.1 403 Forbidden"));
+}
+
+#[tokio::test]
+async fn passes_over_an_address_that_is_already_gone() {
+    let (tailnet, port) = (FakeTailnet::default(), free_port());
+    // TEST-NET-1: on no interface.
+    tailnet.set(&["192.0.2.1", "127.0.0.2"]);
+    let _following = following(&tailnet, port);
+    until("127.0.0.2", port, OK).await;
+}
+
+#[tokio::test]
+async fn gives_up_on_a_port_in_use() {
+    let taken = std::net::TcpListener::bind("127.0.0.2:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let mut tailnet = FakeTailnet::default();
+    tailnet.set(&["127.0.0.2"]);
+    let every = Duration::from_millis(5);
+    let followed = follow(&mut tailnet, port, Arc::new(service()), every).await;
+    let error = followed.unwrap_err().to_string();
+    assert!(
+        error.starts_with(&format!("listen on 127.0.0.2:{port}: ")),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn takes_a_given_address_at_once_and_a_tailnet_one_later() {
+    let one = Listen::One("127.0.0.1".parse().unwrap());
+    assert!(matches!(Door::at(one, 0).await, Ok(Door::Open(_))));
+    let tailnet = Door::at(Listen::Tailnet, 8470).await;
+    assert!(matches!(tailnet, Ok(Door::Tailnet(8470))));
+    let gone = Listen::One("192.0.2.1".parse().unwrap());
+    let error = Door::at(gone, 0).await.unwrap_err().to_string();
+    assert!(error.starts_with("listen on 192.0.2.1:0: "), "{error}");
+}

@@ -7,6 +7,7 @@ pub mod collect;
 pub mod config;
 pub mod demo;
 pub mod history;
+pub mod listen;
 pub mod log;
 pub mod plugin_format;
 pub mod plugins;
@@ -17,5 +18,6 @@ pub mod serve;
 pub mod server;
 pub mod state;
 pub mod sums;
+pub mod tailnet;
 #[cfg(test)]
 mod testing;
