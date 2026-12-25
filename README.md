@@ -2,9 +2,10 @@
 
 Read-only monitoring for edge servers, starting with a phone and a cloud ARM VM, over Tailscale.
 
-Status: v0.1 is being built. Reading the machine, the history, the page and plugins work on a PC; it is not installed on
-any server yet, and nothing is released. To build and run it see [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). The decisions are in
-[`docs/DESIGN.md`](docs/DESIGN.md).
+Status: v0.1 is being built. Reading the machine, the history, the page and plugins work on a PC, and the sandboxed
+service was tried in containers and a virtual machine. It is not installed on any server yet, and nothing is released.
+To build and run it see [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md), to install it [`docs/INSTALL.md`](docs/INSTALL.md).
+The decisions are in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## What it will be
 
