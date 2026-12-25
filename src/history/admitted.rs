@@ -14,9 +14,12 @@ pub struct Admitted {
 }
 
 impl Admitted {
-    /// The values to record: past the limit, those of a mount not seen before are left out.
+    /// The values to record: those of a mount past the limit are left out, and those
+    /// whose name the files could not give back.
     pub fn only(&mut self, values: &[(SeriesId, f64)]) -> Vec<(SeriesId, f64)> {
-        let taken = values.iter().filter(|(id, _)| self.takes(id));
+        let taken = values
+            .iter()
+            .filter(|(id, _)| id.reads_back() && self.takes(id));
         taken.cloned().collect()
     }
 
@@ -48,5 +51,12 @@ mod tests {
         assert_eq!(admitted.only(&many), many[..MOST_MOUNTS]);
         let later = [used(9_999), used(0), (SeriesId::CpuLoad1m, 1.0)];
         assert_eq!(admitted.only(&later), later[1..]);
+    }
+
+    #[test]
+    fn leaves_out_a_name_that_could_not_be_read_back() {
+        let odd = |mount: &str| (SeriesId::DiskUsedBytes(mount.to_owned()), 1.0);
+        let values = [odd("/a\nb"), odd(&"x".repeat(256)), odd("/a b")];
+        assert_eq!(Admitted::default().only(&values), values[2..]);
     }
 }

@@ -10,7 +10,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use super::block::{Block, LEVELS, LONGEST_GAP_S, encode, new_names, read_names, start_of};
+use super::block::{Block, LEVELS, LONGEST_GAP_S, all_names, encode, new_names, start_of};
 use super::segment::{self, Header, NAMES, POINTS, file_header, record, records};
 use crate::series::SeriesId;
 
@@ -168,15 +168,16 @@ fn describe(path: &Path, (seq, level): (u64, usize)) -> io::Result<Segment> {
     })
 }
 
-/// The numbers a file gave to series, if more can be appended to it.
+/// The numbers a file gave to series, if more can be appended to it: not when a name is unknown,
+/// as the number after the last could then be one that is taken.
 fn resume(path: &Path, level: usize) -> Option<HashMap<SeriesId, u32>> {
     let bytes = fs::read(path).ok()?;
     if segment::header(&bytes) != (Header::Ours { level }) || !segment::is_whole(&bytes) {
         return None;
     }
     let names = records(&bytes).filter(|r| r.kind == NAMES);
-    let numbered = names.flat_map(|r| read_names(r.payload));
-    Some(numbered.map(|(number, id)| (id, number)).collect())
+    let numbered = names.flat_map(|r| all_names(r.payload));
+    numbered.map(|(number, id)| Some((id?, number))).collect()
 }
 
 /// The bytes to append: the file's header when it is new, the names it lacks and the points.

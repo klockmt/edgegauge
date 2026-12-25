@@ -110,6 +110,9 @@ All notable changes to this project are written here, in the form of
   device as its source, and stop the agent by never answering about its size.
 - The history takes 64 mounts while the agent runs, as it already limits what plugins may name:
   mounts under ever new names pushed out the other figures and filled the memory.
+- A mount or sensor whose name the history's files could not give back is not recorded, and a file
+  with a name this version cannot read is not continued: after a restart another series could get
+  the same number, and their figures were mixed.
 
 ### Fixed
 

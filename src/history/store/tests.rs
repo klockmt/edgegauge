@@ -83,6 +83,22 @@ fn starts_a_file_after_a_torn_one() {
     assert_eq!(fs::read(path).unwrap(), bytes);
 }
 
+/// A name this version cannot read, such as one of a later version, has a number too: numbering on
+/// from the names that were read would give that number to another series.
+#[test]
+fn starts_a_file_after_one_with_a_name_it_cannot_read() {
+    let dir = TempDir::new("unread-name");
+    let mut store = open(&dir);
+    let mut odd = Block::default();
+    let unreadable = SeriesId::DiskUsedBytes("a\nb".to_owned());
+    odd.push(T0, [(&unreadable, Stat::of(1.0)), (&USAGE, Stat::of(2.0))]);
+    store.write(0, &odd).unwrap();
+    drop(store);
+    let mut store = open(&dir);
+    store.write(0, &block(&[T0 + 10])).unwrap();
+    assert_eq!(files(&dir), [file_name(1, 0), file_name(2, 0)]);
+}
+
 #[test]
 fn ages_files_out_by_their_level() {
     let dir = TempDir::new("age");
