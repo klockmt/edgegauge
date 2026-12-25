@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use tokio::process::Child;
 
+use super::budget::Budget;
 use super::{Collected, Failed, Ran};
 use crate::api::PluginFailure;
 use crate::log;
@@ -51,6 +52,7 @@ struct Known {
 #[derive(Debug, Default)]
 pub(super) struct Ledger {
     known: BTreeMap<PathBuf, Known>,
+    budget: Budget,
 }
 
 impl Ledger {
@@ -86,7 +88,7 @@ impl Ledger {
                 Ran::Refused(why) => Some((REFUSED, why)),
                 Ran::Reported(report) => {
                     let (collected, why) = known.identify(&path, report);
-                    keep_unique(collected, why, &mut taken, &mut answer)
+                    keep_unique(collected, why, &mut taken, &mut self.budget, &mut answer)
                 }
             };
             lines.extend(known.note(&path, trouble));
@@ -99,14 +101,30 @@ fn keep_unique(
     collected: Collected,
     why: Option<String>,
     taken: &mut BTreeSet<String>,
+    budget: &mut Budget,
     answer: &mut Vec<Collected>,
 ) -> Option<Trouble> {
     if !taken.insert(collected.id.clone()) {
         let why = format!("id {:?} is taken by an earlier plugin", collected.id);
         return Some((DUPLICATE, why));
     }
+    let (collected, why) = within(budget, collected, why);
     answer.push(collected);
     why.map(|why| (FAILED, why))
+}
+
+/// A report that would name more figures than allowed is a failure, never cut.
+fn within(
+    budget: &mut Budget,
+    mut collected: Collected,
+    why: Option<String>,
+) -> (Collected, Option<String>) {
+    let report = collected.report.as_ref();
+    let Err(over) = report.map_or(Ok(()), |report| budget.admit(report)) else {
+        return (collected, why);
+    };
+    collected.report = Err(PluginFailure::Invalid);
+    (collected, Some(over))
 }
 
 impl Known {

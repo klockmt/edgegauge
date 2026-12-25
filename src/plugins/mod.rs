@@ -10,6 +10,7 @@
 //! - Ids are unique in the answer, and the order stays the same from call to call.
 //! - The future must be `Send`.
 
+mod budget;
 mod exec;
 mod file;
 mod ledger;

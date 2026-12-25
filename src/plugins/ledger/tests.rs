@@ -1,4 +1,5 @@
 use super::*;
+use crate::plugin_format::{Item, State};
 
 fn parsed(id: &str) -> Report {
     Report::parse(crate::plugins::testing::report(id).as_bytes()).unwrap()
@@ -114,6 +115,36 @@ fn logs_one_short_line_whatever_the_plugin_printed() {
     let detail = &lines[0].detail;
     assert!(detail.starts_with("/p/a: no battery [31m xxx"), "{detail}");
     assert_eq!(detail.chars().count(), "/p/a: ".len() + LOG_CHARS);
+}
+
+/// A report of 100 figures under ids no earlier run used.
+fn churning(run: usize) -> (PathBuf, Ran) {
+    let mut report = parsed("churn");
+    let item = |number| Item {
+        id: format!("r{run}_{number}"),
+        label: report.title.clone(),
+        value: None,
+        state: State::Ok,
+    };
+    report.items = (0..100).map(item).collect();
+    ("/p/churn".into(), Ran::Reported(Ok(report)))
+}
+
+#[test]
+fn fails_the_plugin_that_keeps_naming_new_figures_and_no_other() {
+    let mut ledger = Ledger::default();
+    let mut sample = |run| ledger.settle(vec![churning(run), reported("/p/good", "good")]);
+    assert!(sample(0).0[0].report.is_ok());
+    assert!(sample(1).0[0].report.is_ok());
+    let (answer, lines) = sample(2);
+    assert_eq!(ids(&answer), ["churn", "good"]);
+    assert_eq!(answer[0].report, Err(PluginFailure::Invalid));
+    assert!(answer[1].report.is_ok());
+    assert!(
+        lines[0].detail.contains("a plugin may name 256"),
+        "{lines:?}"
+    );
+    assert_eq!(sample(3).1, []);
 }
 
 #[test]

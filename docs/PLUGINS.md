@@ -93,6 +93,11 @@ A complete example, with every kind of value and both kinds of sum. The full con
 - `title` and `label` need both `en` and `pt-BR`. A title, a label or a text is at most 200
   characters.
 - At most 128 items and 16 sums. A report over any of these limits is refused whole, never cut.
+- While it runs, the agent takes at most 256 different item and sum ids from one plugin, and 2048
+  from all of them: each id is a series of the history, and its space is shared. A report that
+  would go over is refused whole; reports that use only ids already taken still pass. So keep ids
+  fixed: never build one from a time, a counter or a process id. Restarting the agent starts the
+  count again.
 - `value` is `null` when the figure cannot be read. Never put an estimate or a 0 in its place.
 - Units: `count`, `pct`, `bytes`, `bytes_per_s`, `s`, `ms`, `c`, `mhz`, `v`, `a`, `w`, `wh`.
 - `state` is `ok`, `attention` or `problem`. You decide it: only the plugin knows the device's
