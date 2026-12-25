@@ -12,6 +12,8 @@
 //! `tokio::task::spawn_blocking`; their futures must be `Send`.
 
 #[allow(dead_code)] // until the history uses it
+mod block;
+#[allow(dead_code)] // until the history uses it
 mod codec;
 
 use std::io;
