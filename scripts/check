@@ -13,4 +13,5 @@ scripts/check-private .
 scripts/test-packaging
 scripts/test-build-release
 scripts/test-compare-status
+scripts/test-limits
 echo 'check: ok'

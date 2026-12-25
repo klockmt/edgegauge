@@ -13,6 +13,7 @@ use crate::config::Config;
 use crate::demo::Demo;
 use crate::listen::{Door, Service};
 use crate::server::Source;
+use crate::server::connections::{self, Gate};
 
 /// Runs until `SIGTERM` or `SIGINT`.
 pub async fn serve(options: &ServeOptions) -> Result<(), Box<dyn Error>> {
@@ -46,7 +47,12 @@ async fn answer<S: Source>(door: Door, source: Arc<S>) -> io::Result<()> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
-    let service = Service { source, hostname };
+    let gate = Gate::new(connections::LIMITS);
+    let service = Service {
+        source,
+        hostname,
+        gate,
+    };
     tokio::select! {
         served = door.answer(service) => served,
         _ = terminate.recv() => Ok(()),

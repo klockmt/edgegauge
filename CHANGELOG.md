@@ -67,3 +67,9 @@ All notable changes to this project are written here, in the form of
 - How to install, check, update, go back and remove, in `docs/INSTALL.md`.
 - `scripts/test-service` and `scripts/test-service-vm` run the service in containers and in a
   virtual machine, without root.
+
+### Security
+
+- A connection is held to limits: 24 at once, 8 from one address, 10 s for a request to arrive, idle
+  ones included, and about two minutes at most, so that one device cannot use up the agent's
+  descriptors or keep the page out with requests it never finishes or answers it never reads.

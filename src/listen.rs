@@ -13,6 +13,7 @@ use tokio::time::MissedTickBehavior;
 
 use crate::cli::Listen;
 use crate::log;
+use crate::server::connections::{self, Gate};
 use crate::server::{self, AllowedHosts, Source};
 use crate::tailnet::Tailnet;
 
@@ -28,6 +29,8 @@ pub trait Addresses: Send {
 pub struct Service<S> {
     pub source: Arc<S>,
     pub hostname: Option<String>,
+    /// Who holds a connection now, on whichever address.
+    pub gate: Arc<Gate>,
 }
 
 impl<S: Source> Service<S> {
@@ -35,7 +38,9 @@ impl<S: Source> Service<S> {
         let address = listener.local_addr()?;
         let hosts = AllowedHosts::new(address.ip(), self.hostname.as_deref());
         log::info("listening", &address);
-        axum::serve(listener, server::router(self.source.clone(), hosts)).await
+        let router = server::router(self.source.clone(), hosts);
+        connections::serve(listener, router, self.gate.clone()).await;
+        Ok(())
     }
 }
 
