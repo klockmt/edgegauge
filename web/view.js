@@ -5,8 +5,9 @@ import { cpuView, disksView, memoryView, networkView, temperatureView } from './
 import { answerView, loadingView, problemsView } from './view-top.js';
 
 function columns(model) {
-	const main = h('div', { key: 'main', class: 'main' }, cpuView(model), memoryView(model), networkView(model));
-	const folds = [coresFold(model), processesFold(model), containersFold(model), pluginFolds(model), systemFold(model)];
+	const cores = h('div', { key: 'cores', class: 'folds' }, coresFold(model));
+	const main = h('div', { key: 'main', class: 'main' }, cpuView(model), cores, memoryView(model), networkView(model));
+	const folds = [processesFold(model), containersFold(model), pluginFolds(model), systemFold(model)];
 	const side = h(
 		'div',
 		{ key: 'side', class: 'side' },

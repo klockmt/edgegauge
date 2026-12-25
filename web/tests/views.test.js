@@ -28,6 +28,8 @@ test('shows the answer first, then the problems, then every section', () => {
 	assert.deepEqual(tree.map((n) => n.attrs.class), ['answer problem', 'problems', 'main', 'side']);
 	const ids = ['sec-cpu', 'sec-memory', 'sec-network', 'sec-disk-0', 'sec-temperatures', 'sec-cores', 'sec-processes', 'sec-plugin-0', 'sec-system', 'sec-services'];
 	ids.forEach((id) => assert.ok(byId(tree, id), id));
+	const [first, second] = elements(tree).map((n) => n.attrs.id).filter((id) => ids.includes(id));
+	assert.deepEqual([first, second], ['sec-cpu', 'sec-cores'], 'the cores come right after the CPU');
 	assert.equal(byId(tree, 'sec-containers'), undefined);
 	assert.match(textOf(byId(tree, 'sec-processes')), /Most CPU: btrfs-cleaner/);
 	assert.match(textOf(byId(tree, 'sec-disk-0')), /Problem.*96%/);
