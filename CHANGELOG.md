@@ -40,3 +40,6 @@ All notable changes to this project are written here, in the form of
 - What is wrong with the machine: full disks, low memory, failed services and what plugins report,
   worst first. A problem is kept for 30 s, so a value around its limit does not flicker.
 - The page: whether all is well as a sentence, the problems, CPU, memory, network, disk and temperature with charts of the history, and details on demand. English and Portuguese, dark or light, made for a phone.
+- Reports in `metrics.d`, valid for their `ttl_s`, read only from files nobody but root and the agent can write.
+- Exec plugins: the executables of `plugins.d` run at each sample, together, each in its own process group, for at most 3 s and 64 KiB of output.
+- A guide for writing plugins, in `docs/PLUGINS.md`.
