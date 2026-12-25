@@ -34,7 +34,6 @@ pub trait Addresses: Send {
 /// What is served, the same on every address.
 pub struct Service<S> {
     pub source: Arc<S>,
-    pub hostname: Option<String>,
     /// Who holds a connection now, on whichever address.
     pub gate: Arc<Gate>,
 }
@@ -42,7 +41,7 @@ pub struct Service<S> {
 impl<S: Source> Service<S> {
     async fn serve_on(&self, listener: TcpListener) -> io::Result<()> {
         let address = listener.local_addr()?;
-        let hosts = AllowedHosts::new(address.ip(), self.hostname.as_deref());
+        let hosts = AllowedHosts::new(address.ip());
         log::info("listening", &address);
         let router = server::router(self.source.clone(), hosts);
         connections::serve(listener, router, self.gate.clone()).await;
