@@ -291,11 +291,12 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 	:root { interpolate-size: allow-keywords; scroll-behavior: smooth; }
 	/* Each block appears once, when it comes to the page, a little after the one above it. */
 	@keyframes arrive { from { opacity: 0; transform: translateY(.75rem); } }
-	.title, .period, .answer, .problems, .main > *, .side > :not(.folds), .folds > * { animation: arrive .7s cubic-bezier(.2, .7, .2, 1) backwards; }
+	.title, .period, .answer, .problems, :is(.main, .side) > :not(.folds), .folds > * { animation: arrive .7s cubic-bezier(.2, .7, .2, 1) backwards; }
 	.problems, .main > :first-child { animation-delay: .08s; }
 	.main > :nth-child(2), .side > :first-child { animation-delay: .16s; }
 	.main > :nth-child(n + 3), .side > :nth-child(n + 2), .period { animation-delay: .24s; }
 	.folds > * { animation-delay: .32s; }
+	.main > .folds > * { animation-delay: .12s; }
 	/* The cells of a gauge light or go out one after the other. */
 	.meter > span { transition: width .6s cubic-bezier(.2, .7, .2, 1); }
 	.period span { transition: color .2s; }

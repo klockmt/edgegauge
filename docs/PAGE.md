@@ -17,8 +17,9 @@ It shows the health of a few small servers to one person, who opens it mostly on
 ## Order of importance
 
 1. Is everything all right? If not, what is wrong, on which machine, since when.
-2. CPU, memory, disk, network and temperature of the machine, with a chart where history exists.
-3. Details, opened on demand: cores and frequencies, processes, containers (only where there are any), the machine's
+2. CPU, memory, disk, network and temperature of the machine, with a chart where history exists. The
+   cores and their frequencies, opened on demand, come right after the CPU.
+3. Details, opened on demand: processes, containers (only where there are any), the machine's
    plugin, system.
 
 ## Rules
