@@ -58,7 +58,8 @@ s = socket.socket(); s.bind(("0.0.0.0", 8470)); s.listen(); time.sleep(30)'
 unfinished_requests() {
 	local started
 	started=$(date +%s)
-	aside /run/half.log 100.64.0.20 --hold 30 half 1100
+	# The agent closes what is idle every 10 s: the count at the end must not fall on one of those moments.
+	aside /run/half.log 100.64.0.20 --hold 35 half 1100
 	for moment in 'at first' 'past the header time' 'and later'; do
 		owner_gets_in "$moment"
 		sleep 9
