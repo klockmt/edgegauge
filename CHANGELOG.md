@@ -58,3 +58,12 @@ All notable changes to this project are written here, in the form of
 - The Wi-Fi chip of a Qualcomm phone is asked its temperature at most every 9 s.
 - A plugin's booleans are kept in the history, as 0 and 1 under `plugin.<id>.<item>`.
 - A plugin's time above a limit can count only while one of its booleans is true: `while` in `daily_time_above`.
+- `serve --address tailnet` listens on the addresses of `tailscale0`, IPv4 and IPv6, waits for them,
+  follows them when they change and never listens anywhere else; sampling starts without them.
+- A sandboxed systemd service, with its user (`sysusers.d`) and `/run/edgegauge/metrics.d`
+  (`tmpfiles.d`), in `packaging/`, and the configuration of a phone in `config/phone.toml`.
+- `scripts/build-release`: the static ARM64 release binary, the same bytes from any checkout and
+  with no path of the build machine in it.
+- How to install, check, update, go back and remove, in `docs/INSTALL.md`.
+- `scripts/test-service` and `scripts/test-service-vm` run the service in containers and in a
+  virtual machine, without root.

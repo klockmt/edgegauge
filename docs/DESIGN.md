@@ -28,7 +28,7 @@ Until v0.3 each machine has its own page. x86 and other distros are listed as su
 | Repos | One repo for agent, web page, API schema and (later) the hub. Device plugins stay in each device's project | Agent and page ship as one version; two repos would make API compatibility the main risk |
 | Scope | Agents are read-only: no actions, no shell, no command built from request data. The only exception is the hub's history limit (see Hub) | Security model of the current dashboard; actions can come later as a separate decision |
 | Build vs adopt | Build | Beszel has no custom metrics yet (PR henrygd/beszel#2562 open) and keeps 1-minute history; Netdata is heavy and its dashboard is not open source; Cockpit, ServerBee and Glances AMP run commands. Revisit Beszel if #2562 lands |
-| Language | Rust, axum on a `current_thread` Tokio runtime; static musl builds with mimalloc for generic releases | Small footprint, one binary for every distro |
+| Language | Rust, axum on a `current_thread` Tokio runtime; static musl builds, with musl's own allocator | Small footprint, one binary for every distro. mimalloc was tried and left out (see Measured) |
 | License | AGPL-3.0-or-later | Contributions stay public, including changes only run as a network service (plain GPL would not cover that); plugins are separate programs and keep their own license |
 | Not now | Prometheus `/metrics`, SSE, per-user permissions, actions, a logs section | No user for them yet |
 
@@ -115,12 +115,34 @@ Tailscale and AdGuard: without them it cannot be reached, or the home has no DNS
 
 | Topic | Decision | Why |
 |---|---|---|
-| Access | Tailscale only. Bind to the tailnet address once it exists; `Host` header check; no CORS headers; systemd sandbox with `DynamicUser` and `IPAddressAllow` set to the tailnet's ranges | Single user: being on the tailnet is enough. `tailscale serve` not used for now: its HTTPS publishes the host name in CT logs |
-| Waiting for the address | Must work without `tailscale-online.target`, for example with `tailscale wait` | The phone's image does not have the target; the VM does |
+| Access | Tailscale only. Listen on the addresses of `tailscale0`, IPv4 and IPv6, never on another; `Host` header check; no CORS headers; systemd sandbox with `IPAddressAllow` set to the tailnet's ranges and localhost, for plugins that ask a local service | Single user: being on the tailnet is enough. `tailscale serve` not used for now: its HTTPS publishes the host name in CT logs |
+| Waiting for the address | The agent does it (settled on 2026-12-25): it looks at the interface every 5 s, listens when an address appears and stops when it goes. No `tailscale wait` in the unit | The phone's image has no `tailscale-online.target`. Sampling and history start at boot without the tailnet, and a restarted `tailscaled` or a new address needs no restart. The interface is asked, so nothing is started and `tailscaled`'s socket is not needed |
+| The service's user | `DynamicUser=` with a user `edgegauge` named in `sysusers.d`, which systemd then uses | On musl there is no NSS: the D-Bus daemon cannot look a dynamic user up and drops the connection, and failed services and the clock go missing without an error |
+| `metrics.d` | `/run/edgegauge/metrics.d`, root's, made by `tmpfiles.d` | There at boot for privileged writers, with or without the agent, and kept when it restarts |
 | Hub's sandbox | Wider than the agent's: it must also reach Telegram | The tailnet-only address filter would block the alerts |
 | On the phone | A package inside the image | `/usr` is immutable |
 | On the VM | Directly with systemd, not in a container | A container would need wide access to the host to measure it |
 | SELinux and firewall | Both stay on and are respected: SELinux enforcing, the port open to the tailnet only | They protect a machine that faces the internet |
+
+### Sandbox
+
+`systemd-analyze security` rates the unit 1.5 (10 is no sandbox). What stays open, and why:
+
+| Left open | Why |
+|---|---|
+| `AF_INET`, `AF_INET6` | It serves the page |
+| `AF_UNIX` | D-Bus: failed services and the clock |
+| `AF_NETLINK` | Listing the addresses of `tailscale0` |
+| `PrivateNetwork=` | The tailnet and the network's figures are the host's |
+| `IPAddressAllow=` beyond localhost | The tailnet's two ranges |
+| `ProtectProc=`, `ProcSubset=` | The busiest processes and `/proc/stat` are figures |
+| `PrivateUsers=` | It would show every process's user as `nobody` |
+| `ProtectHome=read-only`, not `yes` | `yes` hides the disk of `/home` |
+| `DeviceAllow=char-rtc r` | Added by `ProtectClock=` itself |
+| `RootDirectory=` | It reads the host's `/proc`, `/sys` and mounts |
+
+SELinux does not confine the service (it runs as `unconfined_service_t`); an own policy was not
+written.
 
 ## Measured on 2026-12-24
 
@@ -130,10 +152,22 @@ Tailscale and AdGuard: without them it cannot be reached, or the home has no DNS
 | The VM | Oracle Linux 10.3, systemd 257, Podman 6.1.4, 4 cores, 23 GB RAM, about 165 GB free |
 | The Python dashboard's service on the phone | About 40 MB (cgroup memory) |
 
+## Measured on 2026-12-25, on a PC
+
+| What | Result |
+|---|---|
+| Release binary, `aarch64-unknown-linux-musl` | 2.3 MB, static |
+| Memory of the agent, idle, x86-64 musl, 38 MB of history | 3.0 MB resident, at most 9 MB under load |
+| The sandboxed service in rootless containers (musl with systemd 263, Oracle Linux 10 with 257) | The status shows the same figures inside and outside the sandbox. The address filter and the clock cannot be tried there |
+| The same in an Oracle Linux 10 virtual machine (x86-64) | Installed by `INSTALL.md`; the address filter drops a LAN neighbour in and out; SELinux enforcing with no denial; a wrong clock writes nothing and the history starts when it is set; kept over a reboot |
+| The same with mimalloc 3 as allocator | 9.0 MB resident, 15 MB under load; about 20% less CPU under a load of 5000 status and 80 history requests in a row. Not worth it: it would also need a C cross compiler |
+
 ## To measure before relying on it
 
-- Binary size and idle memory of the agent.
-- Whether systemd (`systemd1`, `sysupdate1`) answers over D-Bus to a `DynamicUser` on the phone.
+- Idle memory of the agent on the phone (measured only on a PC).
+- Whether systemd (`systemd1`, `sysupdate1`) answers over D-Bus to the service's user on the phone.
+- Whether the phone's kernel enforces the address filter (`INSTALL.md` says how to tell).
+- The figures under the sandbox on the phone's own hardware: sensors, power supplies, its plugin.
 - The size of the history on the phone.
 - The cost of continuous sampling on the phone, in CPU and battery. Exec plugins count: they now run with no page open.
 

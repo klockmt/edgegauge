@@ -1,0 +1,5 @@
+# The agent installed the way the phone's package installs it, with what the test needs.
+ARG BASE
+FROM ${BASE}
+COPY root/ /
+RUN systemd-sysusers edgegauge.conf && systemctl enable edgegauge.service adguardhome.service edgegauge-test-report.service

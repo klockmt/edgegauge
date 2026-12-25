@@ -1,0 +1,11 @@
+[Unit]
+Description=Test: a privileged writer that runs before the agent
+After=systemd-tmpfiles-setup.service
+Before=edgegauge.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/edgegauge/test-report
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,3 @@
+# The VM's kind of system.
+FROM docker.io/library/oraclelinux:10
+RUN dnf install -q -y systemd dbus-broker iproute tzdata procps-ng && dnf clean all

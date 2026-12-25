@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Guards what packaging/ must keep saying. That the service really works under it is for
+# scripts/test-service, which needs podman.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+unit=packaging/edgegauge.service
+
+die() {
+	echo "test-packaging: $1" >&2
+	exit 1
+}
+
+has() {
+	grep -qxF -e "$2" "$1" || die "$1 lacks the line: $2"
+}
+
+lacks() {
+	grep -qE -e "$2" "$1" && die "$1 must not set: $2"
+	return 0
+}
+
+has "$unit" 'ExecStart=edgegauge serve --address tailnet --config /etc/edgegauge/config.toml'
+has "$unit" 'DynamicUser=yes'
+has "$unit" 'CapabilityBoundingSet='
+has "$unit" 'IPAddressDeny=any'
+has "$unit" 'IPAddressAllow=localhost 100.64.0.0/10 fd7a:115c:a1e0::/48'
+# Each of these loses a figure, and nothing would fail on it.
+lacks "$unit" '^(ProtectProc|ProcSubset|PrivateUsers|PrivateNetwork)='
+lacks "$unit" '^ProtectHome=(yes|tmpfs|true)$'
+# Listing the interfaces needs netlink, D-Bus a local socket.
+has "$unit" 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK'
+
+has packaging/sysusers.d/edgegauge.conf 'u edgegauge - "edgegauge agent"'
+has packaging/tmpfiles.d/edgegauge.conf 'd /run/edgegauge/metrics.d 0755 root root -'
+
+# 16 is an exposure of 1.6: a directive dropped by mistake shows here.
+if command -v systemd-analyze >/dev/null; then
+	systemd-analyze security --offline=true --threshold=16 "$unit" >/dev/null ||
+		die "$unit: systemd-analyze security rates it worse than 1.6"
+else
+	echo 'test-packaging: no systemd-analyze here, the exposure was not rated' >&2
+fi
+echo 'test-packaging: ok'

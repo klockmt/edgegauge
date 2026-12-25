@@ -1,0 +1,2 @@
+#!/bin/sh
+exec cat /usr/share/edgegauge-test/plugin-phone.json

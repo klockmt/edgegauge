@@ -1,20 +1,18 @@
-//! `edgegauge serve`: binds the address, starts the sampling and serves until told to stop.
+//! `edgegauge serve`: starts the sampling and serves until told to stop.
 
 use std::error::Error;
 use std::io;
-use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
-use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::agent::{self, Agent};
 use crate::cli::ServeOptions;
 use crate::config::Config;
 use crate::demo::Demo;
-use crate::log;
-use crate::server::{self, AllowedHosts, Source};
+use crate::listen::{Door, Service};
+use crate::server::Source;
 
 /// Runs until `SIGTERM` or `SIGINT`.
 pub async fn serve(options: &ServeOptions) -> Result<(), Box<dyn Error>> {
@@ -22,42 +20,35 @@ pub async fn serve(options: &ServeOptions) -> Result<(), Box<dyn Error>> {
         Some(path) => Config::load(path)?,
         None => Config::default(),
     };
-    let address = SocketAddr::new(options.address, config.port);
-    let listener = TcpListener::bind(address).await;
-    let listener = listener.map_err(|e| format!("listen on {address}: {e}"))?;
-    let name = std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
-    let hosts = AllowedHosts::new(options.address, name.as_deref());
+    let door = Door::at(options.listen, config.port).await?;
     match &options.demo {
         Some(demo) => {
             let source = Demo::load(&demo.dir, &demo.state)?;
-            answer(listener, Arc::new(source), hosts).await?;
+            answer(door, Arc::new(source)).await?;
         }
-        None => run_agent(listener, config, hosts).await?,
+        None => run_agent(door, config).await?,
     }
     Ok(())
 }
 
-async fn run_agent(listener: TcpListener, config: Config, hosts: AllowedHosts) -> io::Result<()> {
+/// Samples from the start, whether or not there is an address to answer on yet.
+async fn run_agent(door: Door, config: Config) -> io::Result<()> {
     let (agent, sampler) = Agent::new(config, Path::new("/"));
     tokio::spawn(agent::sample_forever(agent.clone(), sampler));
-    let served = answer(listener, agent.clone(), hosts).await;
+    let served = answer(door, agent.clone()).await;
     agent.flush().await;
     served
 }
 
 /// Open connections are dropped on a signal: nothing here is lost with them, and waiting for a
 /// slow client would delay the history's last write.
-async fn answer<S: Source>(
-    listener: TcpListener,
-    source: Arc<S>,
-    hosts: AllowedHosts,
-) -> io::Result<()> {
+async fn answer<S: Source>(door: Door, source: Arc<S>) -> io::Result<()> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    log::info("listening", &listener.local_addr()?);
-    let server = axum::serve(listener, server::router(source, hosts));
+    let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
+    let service = Service { source, hostname };
     tokio::select! {
-        served = server => served,
+        served = door.answer(service) => served,
         _ = terminate.recv() => Ok(()),
         _ = interrupt.recv() => Ok(()),
     }

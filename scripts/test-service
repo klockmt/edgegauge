@@ -1,0 +1,290 @@
+#!/usr/bin/env bash
+# Runs packaging/edgegauge.service in rootless podman containers with systemd, on a musl system
+# like the phone's and on an Oracle Linux like the VM's. Not part of scripts/check: it needs
+# podman and takes about 15 minutes.
+#
+# A rootless container cannot show everything: IPAddressDeny= is not enforced (no BPF), the clock
+# cannot be set, SELinux is off and the kernel is this machine's. scripts/test-service-vm covers
+# those.
+#
+# Usage: scripts/test-service [alpine|oracle]...
+# DRY_RUN=1 prints the builds and starts nothing. KEEP=1 leaves each scenario's container running.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=target/service
+tailnet4=100.64.0.7
+tailnet6=fd7a:115c:a1e0::7
+failures=0
+
+run() {
+	if [ "${DRY_RUN:-}" = 1 ]; then
+		echo "+ $*"
+	else
+		"$@"
+	fi
+}
+
+# The files where the phone's package puts them, and the test's own.
+stage_root() {
+	local root=$work/root
+	run rm -rf "$root"
+	run mkdir -p "$root"
+	run cp -r tests/service/extra/. "$root"
+	run install -Dm755 "$work/edgegauge" "$root/usr/bin/edgegauge"
+	run install -Dm644 packaging/edgegauge.service "$root/usr/lib/systemd/system/edgegauge.service"
+	run install -Dm644 packaging/tmpfiles.d/edgegauge.conf "$root/usr/lib/tmpfiles.d/edgegauge.conf"
+	run install -Dm644 packaging/sysusers.d/edgegauge.conf "$root/usr/lib/sysusers.d/edgegauge.conf"
+	run install -Dm644 config/phone.toml "$root/etc/edgegauge/config.toml"
+	run install -Dm644 fixtures/plugin-phone.json "$root/usr/share/edgegauge-test/plugin-phone.json"
+}
+
+build_image() {
+	run podman build -q -t "localhost/edgegauge-test-$1" -f "tests/service/Containerfile.$1" tests/service
+	run podman build -q -t "localhost/edgegauge-test-$1-installed" --build-arg "BASE=localhost/edgegauge-test-$1" \
+		-f tests/service/Containerfile.installed "$work"
+}
+
+# start <container> <base> [podman options]: boots it with everything but /var read-only.
+start() {
+	local name=$1 base=$2
+	shift 2
+	remove "$name"
+	run podman run -d --name "$name" --hostname edgegauge-test --network=none --privileged \
+		--systemd=always --read-only --read-only-tmpfs -v "$name-var:/var" "$@" \
+		"localhost/edgegauge-test-$base-installed" /usr/lib/systemd/systemd >/dev/null
+	box=$name
+	eventually 60 'the service is active' 'systemctl is-active -q edgegauge'
+}
+
+remove() {
+	run podman rm -f -i -t 0 "$1" >/dev/null
+	run podman volume rm -f "$1-var" >/dev/null
+}
+
+# Runs a command line in the current container.
+x() {
+	run podman exec "$box" sh -c "$1"
+}
+
+pass() {
+	echo "  ok    $1"
+}
+
+fail() {
+	echo "  FAIL  $1"
+	failures=$((failures + 1))
+}
+
+# check <what> <command line in the container>
+check() {
+	if x "$2" >/dev/null 2>&1; then pass "$1"; else fail "$1"; fi
+}
+
+# eventually <seconds> <what> <command line>: tries until it succeeds.
+eventually() {
+	local end=$((SECONDS + $1))
+	until x "$3" >/dev/null 2>&1; do
+		[ "$SECONDS" -lt "$end" ] || { fail "$2" && return 0; }
+		sleep 0.5
+	done
+	pass "$2"
+}
+
+equals() {
+	local found
+	found=$(x "$2" 2>&1) || true
+	if [ "$found" = "$3" ]; then pass "$1"; else fail "$1: \"$found\", wanted \"$3\""; fi
+}
+
+property() {
+	x "systemctl show -p $1 --value edgegauge"
+}
+
+listens='ss -ltnH "sport = :8470" | grep -q .'
+silent='! ss -ltnH "sport = :8470" | grep -q .'
+
+http() {
+	echo "curl -gsS -m 5 -o /dev/null -w '%{http_code}' $1"
+}
+
+tailnet_up() {
+	x "ip link add tailscale0 type dummy && ip addr add $1/32 dev tailscale0 &&
+		ip addr add $tailnet6/128 dev tailscale0 nodad && ip link set tailscale0 up"
+}
+
+before_the_tailnet() {
+	eventually 20 'it says it waits for the tailnet' 'journalctl -u edgegauge | grep -q waiting_for_tailnet'
+	check 'nothing listens without a tailnet address' "$silent"
+}
+
+confinement() {
+	local status='/proc/$(systemctl show -p MainPID --value edgegauge)/status'
+	check 'no capabilities' "grep -qE '^CapEff:\s+0+$' $status && grep -qE '^CapBnd:\s+0+$' $status"
+	check 'no new privileges, syscalls filtered' "grep -qE '^NoNewPrivs:\s+1$' $status && grep -qE '^Seccomp:\s+2$' $status"
+	check 'runs as its own user' "grep -q \"^Uid:\s*\$(id -u edgegauge)\s\" $status"
+	check '/usr is read-only' '! touch /usr/probe'
+	check 'the history is in the private state directory' 'test -d /var/lib/private/edgegauge && test "$(stat -c %a /var/lib/private)" = 700'
+	equals 'metrics.d is root'\''s' 'stat -c "%U:%G %a" /run/edgegauge/metrics.d' 'root:root 755'
+	local cgroup=/sys/fs/cgroup/system.slice/edgegauge.service
+	equals 'memory, tasks and CPU are limited' "cat $cgroup/memory.max $cgroup/pids.max $cgroup/cpu.max" \
+		"$(printf '134217728\n128\n50000 100000')"
+}
+
+on_the_tailnet() {
+	tailnet_up $tailnet4
+	x 'ip link add lan0 type dummy && ip addr add 192.168.50.2/24 dev lan0 && ip link set lan0 up'
+	eventually 12 'it listens on the IPv4 address once it exists' "curl -sf http://$tailnet4:8470/healthz"
+	eventually 12 'and on the IPv6 one' "curl -gsf http://[$tailnet6]:8470/healthz"
+	for name in edgegauge-test edgegauge-test.tail1.ts.net "$tailnet4"; do
+		equals "Host: $name is answered" "$(http "-H 'Host: $name' http://$tailnet4:8470/healthz")" 200
+	done
+	equals 'another Host is refused' "$(http "-H 'Host: example.com' http://$tailnet4:8470/healthz")" 403
+	check 'not on the LAN address' '! curl -s -m 3 http://192.168.50.2:8470/healthz'
+	check 'not on localhost' '! curl -s -m 3 http://127.0.0.1:8470/healthz'
+}
+
+# The same program, as root and outside every sandbox, on a port of its own.
+start_outside() {
+	x "sed '/^essential/a [server]\nport = 8471\n[history]\ndir = \"/run/outside\"' \
+		/etc/edgegauge/config.toml >/run/outside.toml"
+	run podman exec -d "$box" edgegauge serve --config /run/outside.toml
+}
+
+# answers <address> <file>: two readings, as the first one has no rates yet.
+answers() {
+	x "curl -gsf http://$1/api/v1/status >/dev/null; sleep 2; curl -gsf http://$1/api/v1/status" >"$2"
+}
+
+compare() {
+	start_outside
+	sleep 12
+	answers "$tailnet4:8470" "$work/$box-inside.json"
+	answers 127.0.0.1:8471 "$work/$box-outside.json"
+	if run python3 -I tests/service/compare_status.py "$work/$box-inside.json" "$work/$box-outside.json"; then
+		pass 'every figure is the same inside and outside the sandbox'
+	else
+		fail 'the sandbox changes a figure'
+	fi
+	x 'pkill -f "[o]utside.toml" || kill $(pidof -s edgegauge)' || true
+}
+
+figures() {
+	local status="curl -sf http://$tailnet4:8470/api/v1/status"
+	check 'the failed essential service is a problem' "$status | grep -q '\"state\":\"problem\"' && $status | grep -q adguardhome.service"
+	check 'the exec plugin and the earlier report are shown' "$status | grep -q '\"id\":\"phone\"' && $status | grep -q '\"id\":\"report\"'"
+	check 'the clock is synchronised' "$status | grep -q '\"clock_synchronised\":true'"
+}
+
+address_changes() {
+	x "ip addr del $tailnet4/32 dev tailscale0 && ip addr add 100.64.0.9/32 dev tailscale0"
+	eventually 12 'it follows a new address' 'curl -sf http://100.64.0.9:8470/healthz'
+	eventually 12 'and leaves the old one' "! ss -ltnH 'sport = :8470' | grep -q '$tailnet4:'"
+	x 'ip link del tailscale0'
+	eventually 12 'nothing listens while tailscaled is down' "$silent"
+	tailnet_up $tailnet4
+	eventually 12 'it is back with tailscaled' "curl -sf http://$tailnet4:8470/healthz"
+	equals 'all of it without a restart' 'systemctl show -p NRestarts --value edgegauge' 0
+}
+
+# Points of the last 15 minutes that hold a figure.
+points() {
+	x "curl -sf 'http://$tailnet4:8470/api/v1/history?series=cpu.usage_pct&period=15min'" |
+		jq '[.series[0].mean[] | select(. != null)] | length'
+}
+
+restart_and_stop() {
+	local before after
+	sleep 20
+	before=$(points)
+	x 'systemctl restart edgegauge'
+	eventually 12 'it answers after a restart' "curl -sf http://$tailnet4:8470/healthz"
+	after=$(points)
+	[ "$before" -gt 0 ] && [ "$after" -ge "$before" ] && pass "history kept over a restart ($before, then $after points)" ||
+		fail "history lost over a restart ($before, then $after points)"
+	x 'systemctl stop edgegauge'
+	equals 'SIGTERM ends it cleanly' 'systemctl show -p Result -p ExecMainStatus --value edgegauge' "$(printf 'success\n0')"
+	check 'the history was written when it stopped' 'find /var/lib/private/edgegauge -name "*.egh" -size +0 | grep -q .'
+}
+
+writer_while_stopped() {
+	check 'metrics.d stays when the agent stops' 'test -s /run/edgegauge/metrics.d/report.json'
+	x '/usr/lib/edgegauge/test-report while_down && systemctl start edgegauge'
+	eventually 30 'a report written while it was stopped is shown' \
+		"curl -sf http://$tailnet4:8470/api/v1/status | grep -q while_down"
+}
+
+crash() {
+	# As a panic ends it. A SIGSEGV sent by hand is taken by Rust's stack guard and does nothing.
+	x 'kill -ABRT $(systemctl show -p MainPID --value edgegauge)'
+	eventually 20 'systemd restarts it after a crash' \
+		"test \$(systemctl show -p NRestarts --value edgegauge) = 1 && curl -sf http://$tailnet4:8470/healthz"
+}
+
+history_bytes() {
+	x 'cat /var/lib/private/edgegauge/*.egh 2>/dev/null | wc -c' | tr -d ' '
+}
+
+# The clock of a container cannot be set, so only "not synchronised yet, then synchronised".
+unsynchronised_clock() {
+	x 'systemctl mask --runtime -q systemd-timedated && systemctl stop systemd-timedated edgegauge &&
+		rm -f /var/lib/private/edgegauge/*.egh && systemctl start edgegauge'
+	sleep 15
+	x 'systemctl stop edgegauge'
+	[ "$(history_bytes)" = 0 ] && pass 'nothing is written while the clock is not synchronised' ||
+		fail 'figures of an unsynchronised clock were written'
+	x 'systemctl start edgegauge && mkdir -p /run/systemd/timesync && touch /run/systemd/timesync/synchronized'
+	sleep 15
+	x 'systemctl stop edgegauge'
+	[ "$(history_bytes)" -gt 0 ] && pass 'and is written once it is' || fail 'nothing written after the clock was set'
+}
+
+# A state directory too small for one block. The first write comes after 5 minutes.
+full_disk() {
+	start "edgegauge-test-$1-full" "$1" --tmpfs /var/lib/private:size=64k,mode=0700
+	tailnet_up $tailnet4
+	x 'dd if=/dev/zero of=/var/lib/private/filler bs=4k 2>/dev/null' || true
+	eventually 360 'a full disk is logged' 'journalctl -u edgegauge | grep -q history_append_failed'
+	check 'and the agent goes on' "systemctl is-active -q edgegauge && curl -sf http://$tailnet4:8470/api/v1/status"
+	x 'rm /var/lib/private/filler && systemctl stop edgegauge'
+	[ "$(history_bytes)" -gt 0 ] && pass 'what waited is written when there is room' || fail 'nothing written after room was made'
+	remove "$box"
+}
+
+scenario() {
+	echo "== $1"
+	start "edgegauge-test-$1" "$1"
+	before_the_tailnet
+	confinement
+	on_the_tailnet
+	compare
+	figures
+	address_changes
+	restart_and_stop
+	writer_while_stopped
+	crash
+	unsynchronised_clock
+	x 'journalctl -u edgegauge -u init.scope | grep -iE "not support|BPF|firewall|ignoring|failed to" | cut -c1-200 | sort -u | head' || true
+	x 'systemd-analyze security edgegauge | tail -1' || true
+	[ "${KEEP:-}" = 1 ] || remove "$box"
+	full_disk "$1"
+}
+
+main() {
+	local bases=("$@")
+	[ ${#bases[@]} -gt 0 ] || bases=(alpine oracle)
+	scripts/build-test-binary
+	stage_root
+	for base in "${bases[@]}"; do
+		build_image "$base"
+		if [ "${DRY_RUN:-}" = 1 ]; then
+			echo "+ the scenarios on $base"
+		else
+			scenario "$base"
+		fi
+	done
+	[ "${DRY_RUN:-}" != 1 ] || return 0
+	echo "test-service: $failures failure(s)"
+	[ "$failures" = 0 ]
+}
+
+main "$@"

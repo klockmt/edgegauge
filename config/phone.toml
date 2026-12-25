@@ -1,0 +1,9 @@
+# The configuration of a phone run as a server, installed as /etc/edgegauge/config.toml.
+# Every other key keeps its default: see edgegauge.example.toml.
+
+[machine]
+kind = "phone"
+
+[services]
+# Without these the phone cannot be reached, or the home has no DNS: their failure is a problem.
+essential = ["sshd.service", "tailscaled.service", "adguardhome.service"]

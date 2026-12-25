@@ -2,13 +2,15 @@
 
 ## Build, check, run
 
-Rust stable (edition 2024) and `node` (only to check and test the page's scripts).
+Rust stable (edition 2024), `node` (only to check and test the page's scripts), and `python3` with `jq`
+(only for the tests of `scripts/`).
 
 ```sh
 scripts/check                              # format, clippy, tests, the page's scripts and tests, private data
 cargo run -- serve --demo fixtures         # http://127.0.0.1:8470 with made-up figures
 cargo run -- serve --demo fixtures --demo-state problem   # or attention, first-run, nulls
 cargo run -- serve                         # the machine you are on
+cargo run -- serve --address tailnet       # on the addresses of tailscale0, as installed
 cargo run -- schema schema                 # rewrite schema/*.json after changing a type
 ```
 
@@ -18,11 +20,33 @@ cargo run -- schema schema                 # rewrite schema/*.json after changin
 The page is embedded when the binary is built: after editing `web/`, stop the server and run it again.
 
 A plain release build keeps the build machine's paths, the user name among them, in its panic
-messages. For a binary that leaves your machine:
+messages. For a binary that leaves your machine, a static ARM64 one:
 
 ```sh
-RUSTFLAGS="--remap-path-prefix=$HOME=/build" cargo build --release
+rustup target add aarch64-unknown-linux-musl   # once
+scripts/build-release                          # builds, checks it for private paths, gives size and sha256
 ```
+
+It is linked by `rust-lld`, so no C cross compiler is needed, and two checkouts in different places
+give the same bytes. To run the tests of that target under QEMU:
+
+```sh
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER=qemu-aarch64-static \
+cargo test --locked --release --target aarch64-unknown-linux-musl
+```
+
+## The service
+
+`scripts/check` only guards what `packaging/` says. After changing the unit, or how the agent finds
+its address, run it for real (rootless `podman`, about 15 minutes):
+
+```sh
+scripts/test-service           # alpine (musl, like the phone) and oracle (like the VM)
+scripts/test-service-vm        # KVM, 1 GB image: the address filter, SELinux, the clock, a reboot
+```
+
+The second one installs by the commands of [`INSTALL.md`](INSTALL.md), so it tries that page too.
 
 In the demo, a `period` query answers the fixture of that period moved to end now; a `from`/`to`
 query, and the states `first-run` and `nulls`, answer gaps. There is one set of history fixtures:

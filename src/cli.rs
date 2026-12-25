@@ -9,7 +9,8 @@ edgegauge: read-only monitoring agent
 
   edgegauge serve [options]   read the machine, serve the API and the page
       --config <file>         configuration (default: none, built-in values)
-      --address <ip>          listen address (default: 127.0.0.1); the port is in the config
+      --address <ip|tailnet>  where to listen (default: 127.0.0.1); `tailnet` follows the
+                              addresses of tailscale0; the port is in the config
       --demo <dir>            answer from the fixtures in <dir> instead of the machine
       --demo-state <name>     which status-<name>.json the demo shows (default: ok)
   edgegauge schema <dir>      write the JSON Schemas into <dir>
@@ -28,9 +29,16 @@ pub enum Command {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServeOptions {
     pub config: Option<PathBuf>,
-    /// Never a wildcard: the server is only reachable where it was told to be.
-    pub address: IpAddr,
+    pub listen: Listen,
     pub demo: Option<DemoOptions>,
+}
+
+/// Never a wildcard: the server is only reachable where it was told to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listen {
+    One(IpAddr),
+    /// The addresses Tailscale gives the machine, whenever it has them.
+    Tailnet,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,15 +88,18 @@ fn take<'a>(flags: &mut Vec<&'a str>, name: &str) -> Result<Option<&'a str>, Usa
     Ok(flags.drain(at..at + 2).nth(1))
 }
 
-fn address(text: Option<&str>) -> Result<IpAddr, UsageError> {
-    let Some(text) = text else {
-        return Ok(IpAddr::V4(Ipv4Addr::LOCALHOST));
+fn address(text: Option<&str>) -> Result<Listen, UsageError> {
+    let text = match text {
+        None => return Ok(Listen::One(IpAddr::V4(Ipv4Addr::LOCALHOST))),
+        Some("tailnet") => return Ok(Listen::Tailnet),
+        Some(text) => text,
     };
     let parsed: Option<IpAddr> = text.parse().ok();
     let one = parsed.filter(|ip| !ip.to_canonical().is_unspecified());
-    one.ok_or_else(|| {
+    one.map(Listen::One).ok_or_else(|| {
         UsageError(format!(
-            "--address {text:?}: expected the IP address of one interface, not a wildcard"
+            "--address {text:?}: expected `tailnet` or the IP address of one interface, not a \
+             wildcard"
         ))
     })
 }
@@ -96,7 +107,7 @@ fn address(text: Option<&str>) -> Result<IpAddr, UsageError> {
 fn serve(flags: &[&str]) -> Result<ServeOptions, UsageError> {
     let mut flags = flags.to_vec();
     let config = take(&mut flags, "--config")?.map(PathBuf::from);
-    let address = address(take(&mut flags, "--address")?)?;
+    let listen = address(take(&mut flags, "--address")?)?;
     let dir = take(&mut flags, "--demo")?;
     let state = take(&mut flags, "--demo-state")?;
     if let Some(left) = flags.first() {
@@ -104,7 +115,7 @@ fn serve(flags: &[&str]) -> Result<ServeOptions, UsageError> {
     }
     Ok(ServeOptions {
         config,
-        address,
+        listen,
         demo: demo(dir, state)?,
     })
 }
@@ -164,10 +175,19 @@ mod tests {
         }
     }
 
+    fn one(address: &str) -> Listen {
+        Listen::One(address.parse().unwrap())
+    }
+
+    #[test]
+    fn follows_the_tailnet_when_asked() {
+        assert_eq!(options("serve --address tailnet").listen, Listen::Tailnet);
+    }
+
     #[test]
     fn listens_on_loopback_by_default() {
         let plain = options("serve");
-        assert_eq!(plain.address.to_string(), "127.0.0.1");
+        assert_eq!(plain.listen, one("127.0.0.1"));
         assert_eq!((plain.config, plain.demo), (None, None));
     }
 
@@ -175,7 +195,7 @@ mod tests {
     fn reads_the_serve_options_in_any_order() {
         let all = options("serve --demo-state problem --address ::1 --demo fx --config c.toml");
         assert_eq!(all.config, Some("c.toml".into()));
-        assert_eq!(all.address.to_string(), "::1");
+        assert_eq!(all.listen, one("::1"));
         let demo = all.demo.unwrap();
         assert_eq!((demo.dir, demo.state.as_str()), ("fx".into(), "problem"));
         assert_eq!(options("serve --demo fx").demo.unwrap().state, "ok");

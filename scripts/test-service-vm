@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Installs the service in an Oracle Linux 10 virtual machine by the commands of docs/INSTALL.md
+# and checks what a container cannot: the address filter, SELinux, a wrong clock that jumps and a
+# reboot. Needs KVM, qemu, mtools and dosfstools, no root; about 10 minutes. The image (1 GB) is
+# fetched once into $XDG_CACHE_HOME.
+#
+# Usage: scripts/test-service-vm    DRY_RUN=1 prints what would be run
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/edgegauge-vm
+image=OL10U1_x86_64-kvm-b291.qcow2
+image_url=https://yum.oracle.com/templates/OracleLinux/OL10/u1/x86_64/$image
+image_sha256=8e59326c4bf7cfa58a6cac404db8ed583fe3a5f4c460e2b73c64988785bb4f0f
+port=22222
+
+run() {
+	if [ "${DRY_RUN:-}" = 1 ]; then
+		echo "+ $*"
+	else
+		"$@"
+	fi
+}
+
+fetch_image() {
+	[ -f "$cache/$image" ] && return 0
+	run curl -sSfL -o "$cache/$image.part" "$image_url"
+	echo "$image_sha256  $cache/$image.part" | run sha256sum -c -
+	run mv "$cache/$image.part" "$cache/$image"
+}
+
+# A key of the test's own and a cloud-init disk that lets it in as root.
+make_seed() {
+	run rm -f "$work/key" "$work/key.pub" "$work/seed.img"
+	run ssh-keygen -q -t ed25519 -N '' -C edgegauge-test -f "$work/key"
+	[ "${DRY_RUN:-}" = 1 ] || write_cloud_init
+	run mkfs.vfat -n CIDATA -C "$work/seed.img" 1024
+	run mcopy -i "$work/seed.img" "$work/user-data" "$work/meta-data" ::
+}
+
+write_cloud_init() {
+	printf '#cloud-config\ndisable_root: false\nusers:\n  - name: root\n    ssh_authorized_keys:\n      - %s\n' \
+		"$(cat "$work/key.pub")" >"$work/user-data"
+	printf 'instance-id: edgegauge-test\nlocal-hostname: edgegauge-vm\n' >"$work/meta-data"
+}
+
+# No way out of the machine but SSH from here; what it writes is thrown away with it.
+boot() {
+	TMPDIR=$work run qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 2048 -display none \
+		-drive "file=$cache/$image,if=virtio,snapshot=on" \
+		-drive "file=$work/seed.img,if=virtio,format=raw" \
+		-netdev "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:$port-:22" \
+		-device virtio-net-pci,netdev=n0 -serial "file:$work/console.log" \
+		-daemonize -pidfile "$work/qemu.pid"
+}
+
+power_off() {
+	[ -f "$work/qemu.pid" ] && kill "$(cat "$work/qemu.pid")" 2>/dev/null
+	rm -rf -- "$work"
+}
+
+options=(-F /dev/null -o IdentitiesOnly=yes -o StrictHostKeyChecking=no
+	-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5)
+
+guest() {
+	run ssh "${options[@]}" -i "$work/key" -p "$port" root@127.0.0.1 "$@"
+}
+
+wait_for_guest() {
+	local end=$((SECONDS + 300))
+	until guest true 2>/dev/null; do
+		[ "$SECONDS" -lt "$end" ] || {
+			echo "test-service-vm: no SSH after 5 min; console: $(tail -5 "$work/console.log")" >&2
+			exit 1
+		}
+		sleep 3
+	done
+}
+
+# The repository's files the install commands name, with the binary as they expect it.
+send() {
+	run tar -c packaging config docs/INSTALL.md tests/service/vm-guest.sh \
+		tests/service/compare_status.py fixtures/plugin-phone.json \
+		-C "$PWD/target/service" edgegauge |
+		guest 'mkdir -p /root/src && tar -x -C /root/src'
+}
+
+# One phase inside the guest; its last line counts the failures.
+phase() {
+	local status=0
+	guest "cd /root/src && bash tests/service/vm-guest.sh $1" || status=1
+	return "$status"
+}
+
+reboot_guest() {
+	guest 'systemctl reboot' || true
+	sleep 20
+	wait_for_guest
+}
+
+main() {
+	local failed=0
+	run mkdir -p "$cache"
+	work=$cache/run.dry
+	[ "${DRY_RUN:-}" = 1 ] || work=$(mktemp -d "$cache/run.XXXXXX")
+	trap power_off EXIT
+	scripts/build-test-binary
+	fetch_image
+	make_seed
+	boot
+	wait_for_guest
+	send
+	phase first_boot || failed=1
+	reboot_guest
+	phase after_reboot || failed=1
+	[ "${DRY_RUN:-}" = 1 ] && return 0
+	[ "$failed" = 0 ] && echo 'test-service-vm: ok' || echo 'test-service-vm: FAILED'
+	return "$failed"
+}
+
+main

@@ -1,0 +1,9 @@
+[Unit]
+Description=Test: an essential service that fails
+
+[Service]
+Type=oneshot
+ExecStart=/bin/false
+
+[Install]
+WantedBy=multi-user.target
