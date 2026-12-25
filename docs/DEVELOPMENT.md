@@ -2,10 +2,10 @@
 
 ## Build, check, run
 
-Rust stable (edition 2024) and `node` (only to syntax-check the page's scripts).
+Rust stable (edition 2024) and `node` (only to check and test the page's scripts).
 
 ```sh
-scripts/check                              # format, clippy, tests, page scripts, private data
+scripts/check                              # format, clippy, tests, the page's scripts and tests, private data
 cargo run -- serve --demo fixtures         # http://127.0.0.1:8470 with made-up figures
 cargo run -- serve --demo fixtures --demo-state problem   # or attention, first-run, nulls
 cargo run -- serve                         # the machine you are on
@@ -37,7 +37,7 @@ The four lots change only their own files. Each contract is written at the top o
 |---|---|---|
 | B, reading the system | `src/collect/`, `src/state.rs`, `Cargo.toml`, `Cargo.lock` | Reads `/proc`, `/sys`, D-Bus; decides problems and `since_s` |
 | C, history | `src/history/` | The history file, its levels, limit and queries |
-| D, page | `web/`, new `fixtures/status-*.json` | The page |
+| D, page | `web/`, a test folder beside it if wanted, new `fixtures/status-*.json` | The page |
 | E, plugins | `src/plugins/` | Runs exec plugins, reads `metrics.d` |
 | Base | everything else: `src/*.rs` (API types, series, queries, config, server, agent, sums, demo, CLI), `src/server/`, `build.rs`, `schema/`, the other `fixtures/`, `tests/`, `scripts/` | The contracts and the wiring |
 
@@ -70,6 +70,8 @@ and the tests' fake implement.
 
 - Files under `web/` are embedded as they are and served by their path; `/` is `index.html`. A new
   extension needs a line in `build.rs` (a base file).
+- Tests go in `web/tests/`, which is not embedded, or in a folder beside `web/`. `scripts/check-page`
+  runs every script there with `node --test`; a helper script is run too, so it must do no harm alone.
 - The Content Security Policy allows only the agent's own files: no inline script or style, no
   `style` attribute. Setting `element.style.width` from a script is allowed.
 - Words are the page's job: the API sends codes (`problems[].code`, `section`, `unit`,

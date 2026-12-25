@@ -152,7 +152,9 @@ fn web_files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            web_files(&path, found);
+            if !path.ends_with("web/tests") {
+                web_files(&path, found);
+            }
         } else if !path
             .file_name()
             .unwrap()

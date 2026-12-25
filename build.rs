@@ -1,4 +1,4 @@
-//! Lists every file of `web/` for the binary to embed, so that adding one needs no Rust change.
+//! Lists every file of `web/`, but its tests, for the binary to embed, so that adding one needs no Rust change.
 //! `src/server/tests.rs` checks that each of them is served as it is on disk.
 
 use std::fmt::Write;
@@ -43,6 +43,16 @@ fn collect(dir: &Path, found: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
+/// Every file of the page, sorted. `web/tests/` holds the page's tests, not the page.
+fn page_files(root: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    collect(root, &mut files)?;
+    let tests = root.join("tests");
+    files.retain(|file| !file.starts_with(&tests));
+    files.sort();
+    Ok(files)
+}
+
 fn table(root: &Path, files: &[PathBuf]) -> String {
     let mut code = String::from("pub(super) static ASSETS: &[Asset] = &[\n");
     for file in files {
@@ -65,8 +75,31 @@ fn main() -> io::Result<()> {
     let manifest = env::var_os("CARGO_MANIFEST_DIR").expect("set by cargo");
     let out = env::var_os("OUT_DIR").expect("set by cargo");
     let root = Path::new(&manifest).join("web");
-    let mut files = Vec::new();
-    collect(&root, &mut files)?;
-    files.sort();
+    let files = page_files(&root)?;
     fs::write(Path::new(&out).join("assets.rs"), table(&root, &files))
+}
+
+/// Run by `tests/build_script.rs`: cargo does not test a build script by itself.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embeds_the_page_without_its_tests_and_hidden_files() {
+        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("page-files");
+        let _ = fs::remove_dir_all(&root);
+        let made = [
+            "index.html",
+            ".hidden",
+            "tests/a.test.js",
+            "fonts/tests/kept.txt",
+        ];
+        for name in made {
+            let file = root.join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "").unwrap();
+        }
+        let wanted = [root.join("fonts/tests/kept.txt"), root.join("index.html")];
+        assert_eq!(page_files(&root).unwrap(), wanted);
+    }
 }
