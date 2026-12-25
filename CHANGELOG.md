@@ -9,3 +9,4 @@ All notable changes to this project are written here, in the form of
 
 - The `edgegauge.plugin/v1` format, with daily sums a plugin declares.
 - The series ids of the history.
+- The types of the API: status, history and capabilities.
