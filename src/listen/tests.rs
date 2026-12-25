@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::time::{Instant, sleep};
 
 use super::*;
@@ -45,13 +45,29 @@ fn service() -> Service<FakeSource> {
     Service {
         source: Arc::new(FakeSource),
         hostname: Some("moto".to_owned()),
+        gate: Gate::new(connections::LIMITS),
     }
 }
 
-/// A port that was free a moment ago.
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
+/// A port for one test alone while this lives: bound on `127.0.0.1` and not listening, so that the
+/// servers under test take it on other addresses. A port let go at once could be given to another
+/// test too, or become the source of a connection to itself; both made these tests fail.
+///
+/// Those addresses are of `127.0.7.0/24`, which these tests alone bind: a client that another test
+/// binds to an address may get the same number, and then nothing can listen there for a minute.
+struct Reserved {
+    port: u16,
+    _held: TcpSocket,
+}
+
+fn reserve() -> Reserved {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    Reserved {
+        port,
+        _held: socket,
+    }
 }
 
 /// The status line of `GET /healthz`, `None` when nothing listens there.
@@ -80,50 +96,52 @@ fn following(tailnet: &FakeTailnet, port: u16) -> Open {
     let mut tailnet = tailnet.clone();
     let every = Duration::from_millis(5);
     Open(tokio::spawn(async move {
-        let followed = follow(&mut tailnet, port, Arc::new(service()), every).await;
-        panic!("stopped following: {followed:?}");
+        follow(&mut tailnet, port, Arc::new(service()), every).await;
     }))
 }
 
 #[tokio::test]
 async fn listens_when_an_address_appears_and_stops_when_it_leaves() {
-    let (tailnet, port) = (FakeTailnet::default(), free_port());
+    let (tailnet, reserved) = (FakeTailnet::default(), reserve());
+    let port = reserved.port;
     let _following = following(&tailnet, port);
     sleep(Duration::from_millis(30)).await;
-    assert_eq!(get("127.0.0.2", port, "moto").await, None);
-    tailnet.set(&["127.0.0.2"]);
-    until("127.0.0.2", port, OK).await;
+    assert_eq!(get("127.0.7.2", port, "moto").await, None);
+    tailnet.set(&["127.0.7.2"]);
+    until("127.0.7.2", port, OK).await;
     assert_eq!(get("127.0.0.1", port, "moto").await, None, "no wildcard");
-    tailnet.set(&["127.0.0.3"]);
-    until("127.0.0.3", port, OK).await;
-    until("127.0.0.2", port, None).await;
+    tailnet.set(&["127.0.7.3"]);
+    until("127.0.7.3", port, OK).await;
+    until("127.0.7.2", port, None).await;
     tailnet.set(&[]);
-    until("127.0.0.3", port, None).await;
-    tailnet.set(&["127.0.0.3"]);
-    until("127.0.0.3", port, OK).await;
+    until("127.0.7.3", port, None).await;
+    tailnet.set(&["127.0.7.3"]);
+    until("127.0.7.3", port, OK).await;
 }
 
 #[tokio::test]
 async fn answers_each_address_for_its_own_names() {
-    let (tailnet, port) = (FakeTailnet::default(), free_port());
-    tailnet.set(&["127.0.0.2", "127.0.0.3"]);
+    let (tailnet, reserved) = (FakeTailnet::default(), reserve());
+    let port = reserved.port;
+    tailnet.set(&["127.0.7.2", "127.0.7.3"]);
     let _following = following(&tailnet, port);
-    until("127.0.0.2", port, OK).await;
-    until("127.0.0.3", port, OK).await;
-    for host in ["moto.tail1.ts.net", "127.0.0.2"] {
-        assert_eq!(get("127.0.0.2", port, host).await.as_deref(), OK, "{host}");
+    until("127.0.7.2", port, OK).await;
+    until("127.0.7.3", port, OK).await;
+    for host in ["moto.tail1.ts.net", "127.0.7.2"] {
+        assert_eq!(get("127.0.7.2", port, host).await.as_deref(), OK, "{host}");
     }
-    let foreign = get("127.0.0.2", port, "example.com").await;
+    let foreign = get("127.0.7.2", port, "example.com").await;
     assert_eq!(foreign.as_deref(), Some("HTTP/1.1 403 Forbidden"));
 }
 
 #[tokio::test]
 async fn passes_over_an_address_that_is_already_gone() {
-    let (tailnet, port) = (FakeTailnet::default(), free_port());
+    let (tailnet, reserved) = (FakeTailnet::default(), reserve());
+    let port = reserved.port;
     // TEST-NET-1: on no interface.
-    tailnet.set(&["192.0.2.1", "127.0.0.2"]);
+    tailnet.set(&["192.0.2.1", "127.0.7.2"]);
     let _following = following(&tailnet, port);
-    until("127.0.0.2", port, OK).await;
+    until("127.0.7.2", port, OK).await;
 }
 
 /// A tailnet that cannot be asked.
@@ -142,31 +160,40 @@ fn keeps_what_is_open_when_the_addresses_cannot_be_read() {
 }
 
 #[test]
-fn remembers_that_it_has_said_it_waits() {
-    let (none, one) = (
-        BTreeSet::new(),
-        BTreeSet::from(["127.0.0.2".parse().unwrap()]),
+fn remembers_what_it_has_said() {
+    let address: IpAddr = "127.0.7.2".parse().unwrap();
+    let mut following = Following::default();
+    following.say_waiting(&BTreeSet::new());
+    assert!(
+        following.waiting,
+        "said, and not again until there is an address"
     );
-    let mut had_one = true;
-    say_waiting(&none, &mut had_one);
-    assert!(!had_one, "said, and not again until there is an address");
-    say_waiting(&one, &mut had_one);
-    assert!(had_one);
+    following.say_waiting(&BTreeSet::from([address]));
+    assert!(!following.waiting);
+    following.not_had(address, &io::Error::from(ErrorKind::AddrNotAvailable));
+    assert!(following.taken.is_empty(), "it only left");
+    following.not_had(address, &io::Error::from(ErrorKind::AddrInUse));
+    assert!(following.taken.contains(&address));
+    following.close_gone(&BTreeSet::new());
+    assert!(
+        following.taken.is_empty(),
+        "to be said again if it comes back"
+    );
 }
 
 #[tokio::test]
-async fn gives_up_on_a_port_in_use() {
-    let taken = std::net::TcpListener::bind("127.0.0.2:0").unwrap();
-    let port = taken.local_addr().unwrap().port();
-    let mut tailnet = FakeTailnet::default();
-    tailnet.set(&["127.0.0.2"]);
-    let every = Duration::from_millis(5);
-    let followed = follow(&mut tailnet, port, Arc::new(service()), every).await;
-    let error = followed.unwrap_err().to_string();
-    assert!(
-        error.starts_with(&format!("listen on 127.0.0.2:{port}: ")),
-        "{error}"
-    );
+async fn keeps_looking_while_another_program_holds_the_port() {
+    let reserved = reserve();
+    let port = reserved.port;
+    let taken = std::net::TcpListener::bind(("127.0.7.2", port)).unwrap();
+    let tailnet = FakeTailnet::default();
+    tailnet.set(&["127.0.7.2", "127.0.7.3"]);
+    let _following = following(&tailnet, port);
+    until("127.0.7.3", port, OK).await;
+    sleep(Duration::from_millis(30)).await;
+    assert_eq!(get("127.0.7.3", port, "moto").await.as_deref(), OK);
+    drop(taken);
+    until("127.0.7.2", port, OK).await;
 }
 
 #[tokio::test]
@@ -178,4 +205,16 @@ async fn takes_a_given_address_at_once_and_a_tailnet_one_later() {
     let gone = Listen::One("192.0.2.1".parse().unwrap());
     let error = Door::at(gone, 0).await.unwrap_err().to_string();
     assert!(error.starts_with("listen on 192.0.2.1:0: "), "{error}");
+}
+
+/// What a client does not read waits in the kernel, in the service's memory.
+#[tokio::test]
+async fn keeps_little_of_an_unread_answer_in_the_kernel() {
+    let listener = bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let _client = TcpStream::connect(address).await.unwrap();
+    let (accepted, _) = listener.accept().await.unwrap();
+    let accepted = TcpSocket::from_std_stream(accepted.into_std().unwrap());
+    // The kernel answers with double what was asked for, for its own bookkeeping.
+    assert_eq!(accepted.send_buffer_size().unwrap(), 2 * SEND_BUFFER);
 }

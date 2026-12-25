@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# The attacks of tests/service/attack.py, small and quick, on an agent of the test's own on
+# loopback. The full load, under the unit's limits, is in scripts/test-service.
+# Usage: scripts/test-limits [binary]    (default: the debug build)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+binary=${1:-target/debug/edgegauge}
+[ $# -gt 0 ] || cargo build --quiet --locked
+work=$(mktemp -d)
+agent=
+trap '[ -z "$agent" ] || kill "$agent" 2>/dev/null || true; rm -rf -- "$work"' EXIT
+port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+
+die() {
+	echo "test-limits: $1" >&2
+	exit 1
+}
+
+# With the descriptors the service gets by default.
+start() {
+	printf '[server]\nport = %s\n[history]\ndir = "%s/history"\n[plugins]\nexec_dirs = []\nmetrics_dirs = []\n' \
+		"$port" "$work" >"$work/config.toml"
+	(ulimit -n 1024 && exec "$binary" serve --config "$work/config.toml" 2>"$work/log") &
+	agent=$!
+	until grep -q listening "$work/log" 2>/dev/null; do
+		kill -0 "$agent" 2>/dev/null || die "the agent did not start: $(cat "$work/log")"
+		sleep 0.05
+	done
+}
+
+# attack <source> <attack.py arguments>...
+attack() {
+	local source=$1
+	shift
+	python3 -I tests/service/attack.py 127.0.0.1 "$port" --source "$source" "$@"
+}
+
+# Waits for the attacker to hold what it opens: a page asked before that proves nothing.
+holding() {
+	until grep -qx holding "$1" 2>/dev/null; do
+		sleep 0.05
+	done
+}
+
+owner_gets_in() {
+	attack 127.0.0.3 probe >/dev/null || die "the owner's page is kept out while $1"
+}
+
+half_requests() {
+	attack 127.0.0.2 --hold 4 half 1100 >"$work/half" &
+	local attacker=$!
+	holding "$work/half"
+	owner_gets_in 'one client holds half requests'
+	wait "$attacker"
+	grep -qx 'held=8 of 1100' "$work/half" || die "one client's half requests: $(tail -1 "$work/half")"
+	! grep -q 'Too many open files' "$work/log" || die 'the descriptors ran out'
+}
+
+# status <path>: the answer's status, as the owner gets it.
+status() {
+	curl -gsS -m 5 -o /dev/null -w '%{http_code}' --interface 127.0.0.3 "http://127.0.0.1:$port$1"
+}
+
+# The largest request still answered, left unread on every connection one client can hold.
+unread_answers() {
+	local all=series=cpu.usage_pct id
+	for id in cpu.load_1m cpu.temperature_c memory.used_bytes memory.available_bytes memory.swap_used_bytes \
+		network.rx_bytes_per_s network.tx_bytes_per_s; do
+		all="$all&series=$id"
+	done
+	for id in 0 1 2 3 4 5 6 7; do all="$all&series=cpu.cores.frequency_mhz:$id"; done
+	all="/api/v1/history?$all&from=0&to=4102444800"
+	[ "$(status "$all&points=10000")" = 400 ] || die 'more than 1000 points are answered'
+	[ "$(status "$all&points=1000")" = 200 ] || die 'the attack would ask for something refused'
+	attack 127.0.0.2 --hold 4 unread 20 16 "$all&points=1000" >"$work/unread" &
+	local attacker=$!
+	holding "$work/unread"
+	owner_gets_in 'answers are left unread'
+	wait "$attacker"
+}
+
+start
+half_requests
+unread_answers
+echo 'test-limits: ok'

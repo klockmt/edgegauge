@@ -7,15 +7,22 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
 use crate::cli::Listen;
 use crate::log;
+use crate::server::connections::{self, Gate};
 use crate::server::{self, AllowedHosts, Source};
 use crate::tailnet::Tailnet;
 
+/// The send buffer of each connection. Left alone the kernel grows it to some 2.5 MB, and what a
+/// client does not read sits there, counted in the service's memory: 24 such connections took 60 MB.
+/// This still sends 300 kB/s to a client 200 ms away.
+const SEND_BUFFER: u32 = 64 * 1024;
+/// Connections waiting to be accepted.
+const BACKLOG: u32 = 128;
 /// How soon an address that came or went is noticed.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 
@@ -28,6 +35,8 @@ pub trait Addresses: Send {
 pub struct Service<S> {
     pub source: Arc<S>,
     pub hostname: Option<String>,
+    /// Who holds a connection now, on whichever address.
+    pub gate: Arc<Gate>,
 }
 
 impl<S: Source> Service<S> {
@@ -35,7 +44,9 @@ impl<S: Source> Service<S> {
         let address = listener.local_addr()?;
         let hosts = AllowedHosts::new(address.ip(), self.hostname.as_deref());
         log::info("listening", &address);
-        axum::serve(listener, server::router(self.source.clone(), hosts)).await
+        let router = server::router(self.source.clone(), hosts);
+        connections::serve(listener, router, self.gate.clone()).await;
+        Ok(())
     }
 }
 
@@ -59,14 +70,30 @@ impl Door {
     pub async fn answer<S: Source>(self, service: Service<S>) -> io::Result<()> {
         match self {
             Door::Open(listener) => service.serve_on(listener).await,
-            Door::Tailnet(port) => follow(&mut Tailnet, port, Arc::new(service), LOOK_EVERY).await,
+            Door::Tailnet(port) => {
+                follow(&mut Tailnet, port, Arc::new(service), LOOK_EVERY).await;
+                Ok(())
+            }
         }
     }
 }
 
 async fn bind(address: SocketAddr) -> io::Result<TcpListener> {
-    let listener = TcpListener::bind(address).await;
+    let listener = listener(address);
     listener.map_err(|e| io::Error::new(e.kind(), format!("listen on {address}: {e}")))
+}
+
+/// Accepted connections take the buffer's size after their listener.
+fn listener(address: SocketAddr) -> io::Result<TcpListener> {
+    let socket = match address {
+        SocketAddr::V4(_) => TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => TcpSocket::new_v6()?,
+    };
+    // So that a restart can take the port while its old connections are still closing.
+    socket.set_reuseaddr(true)?;
+    socket.set_send_buffer_size(SEND_BUFFER)?;
+    socket.bind(address)?;
+    socket.listen(BACKLOG)
 }
 
 /// The server of one address, closed when dropped.
@@ -78,26 +105,34 @@ impl Drop for Open {
     }
 }
 
-/// Serves on each address for as long as the machine has it. Returns only when the port cannot
-/// be had, which waiting would not mend.
+/// What is listened on, and what could not be.
+#[derive(Default)]
+struct Following {
+    open: BTreeMap<IpAddr, Open>,
+    /// Addresses whose port another program holds.
+    taken: BTreeSet<IpAddr>,
+    /// Whether it was said that there is no address, until there is one again.
+    waiting: bool,
+}
+
+/// Serves on each address for as long as the machine has it. It never ends: what cannot be had
+/// now is tried again at the next look, and the sampling goes on meanwhile.
 async fn follow<S: Source>(
     addresses: &mut dyn Addresses,
     port: u16,
     service: Arc<Service<S>>,
     every: Duration,
-) -> io::Result<()> {
-    let mut open: BTreeMap<IpAddr, Open> = BTreeMap::new();
+) {
+    let mut following = Following::default();
     let mut ticks = tokio::time::interval(every);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut had_one = true;
     loop {
         ticks.tick().await;
-        let Some(wanted) = read(addresses) else {
-            continue;
-        };
-        close_gone(&mut open, &wanted);
-        say_waiting(&wanted, &mut had_one);
-        open_new(&mut open, &wanted, port, &service).await?;
+        if let Some(wanted) = read(addresses) {
+            following.close_gone(&wanted);
+            following.say_waiting(&wanted);
+            following.open_new(&wanted, port, &service).await;
+        }
     }
 }
 
@@ -107,44 +142,53 @@ fn read(addresses: &mut dyn Addresses) -> Option<BTreeSet<IpAddr>> {
     read.inspect_err(|e| log::error("addresses_unread", e)).ok()
 }
 
-/// Logged when the last address is gone, not at every look.
-fn say_waiting(wanted: &BTreeSet<IpAddr>, had_one: &mut bool) {
-    if wanted.is_empty() && *had_one {
-        log::info("waiting_for_tailnet", &"no tailnet address yet");
+impl Following {
+    /// Logged when the last address is gone, not at every look.
+    fn say_waiting(&mut self, wanted: &BTreeSet<IpAddr>) {
+        if wanted.is_empty() && !self.waiting {
+            log::info("waiting_for_tailnet", &"no tailnet address yet");
+        }
+        self.waiting = wanted.is_empty();
     }
-    *had_one = !wanted.is_empty();
-}
 
-fn close_gone(open: &mut BTreeMap<IpAddr, Open>, wanted: &BTreeSet<IpAddr>) {
-    open.retain(|address, _| {
-        let kept = wanted.contains(address);
-        if !kept {
-            log::info("stopped_listening", address);
-        }
-        kept
-    });
-}
-
-async fn open_new<S: Source>(
-    open: &mut BTreeMap<IpAddr, Open>,
-    wanted: &BTreeSet<IpAddr>,
-    port: u16,
-    service: &Arc<Service<S>>,
-) -> io::Result<()> {
-    for &address in wanted {
-        if open.contains_key(&address) {
-            continue;
-        }
-        match bind(SocketAddr::new(address, port)).await {
-            Ok(listener) => {
-                open.insert(address, spawn(listener, service.clone()));
+    fn close_gone(&mut self, wanted: &BTreeSet<IpAddr>) {
+        self.taken.retain(|address| wanted.contains(address));
+        self.open.retain(|address, _| {
+            let kept = wanted.contains(address);
+            if !kept {
+                log::info("stopped_listening", address);
             }
-            // It left again since it was read: the next look knows.
-            Err(error) if error.kind() == ErrorKind::AddrNotAvailable => {}
-            Err(error) => return Err(error),
+            kept
+        });
+    }
+
+    async fn open_new<S: Source>(
+        &mut self,
+        wanted: &BTreeSet<IpAddr>,
+        port: u16,
+        service: &Arc<Service<S>>,
+    ) {
+        for &address in wanted {
+            if self.open.contains_key(&address) {
+                continue;
+            }
+            match bind(SocketAddr::new(address, port)).await {
+                Ok(listener) => {
+                    self.taken.remove(&address);
+                    self.open.insert(address, spawn(listener, service.clone()));
+                }
+                Err(error) => self.not_had(address, &error),
+            }
         }
     }
-    Ok(())
+
+    /// Said once, though tried at every look.
+    fn not_had(&mut self, address: IpAddr, error: &io::Error) {
+        // Gone again since it was read: the next look knows.
+        if error.kind() != ErrorKind::AddrNotAvailable && self.taken.insert(address) {
+            log::error("listen_failed", error);
+        }
+    }
 }
 
 fn spawn<S: Source>(listener: TcpListener, service: Arc<Service<S>>) -> Open {

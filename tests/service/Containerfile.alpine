@@ -5,4 +5,4 @@ ARG PMOS=https://mirror.postmarketos.org/postmarketos
 RUN apk add --no-cache --allow-untrusted --repository "$PMOS/main" postmarketos-keys \
     && cp -n /usr/share/apk/keys/*.pub /usr/lib/apk/keys/*.pub /etc/apk/keys/ 2>/dev/null; \
     sed -i "1i $PMOS/extra-repos/systemd/main" /etc/apk/repositories \
-    && apk add --no-cache --upgrade systemd dbus iproute2 curl tzdata
+    && apk add --no-cache --upgrade systemd dbus iproute2 curl tzdata python3

@@ -9,11 +9,7 @@ fn run_server(options: &ServeOptions) -> Result<(), Box<dyn std::error::Error>> 
     if let Err(error) = plugins::adopt_orphans() {
         log::error("plugin_reaper_unavailable", &error);
     }
-    let mut runtime = tokio::runtime::Builder::new_current_thread();
-    runtime
-        .enable_all()
-        .build()?
-        .block_on(serve::serve(options))
+    serve::runtime()?.block_on(serve::serve(options))
 }
 
 fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {

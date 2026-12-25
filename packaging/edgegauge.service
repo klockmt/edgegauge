@@ -39,6 +39,11 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
+# Neither the agent nor a plugin talks to tailscaled. No RestrictNetworkInterfaces=: systemd looks
+# the names up once, so a tailscale0 made after the start would stay blocked.
+InaccessiblePaths=-/run/tailscale
+# A core dump would keep what the agent holds of the machine.
+LimitCORE=0
 # AF_UNIX for D-Bus, AF_NETLINK to list the interfaces' addresses.
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 RestrictNamespaces=yes

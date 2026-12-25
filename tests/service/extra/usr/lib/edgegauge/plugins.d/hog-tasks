@@ -1,0 +1,15 @@
+#!/usr/bin/python3
+# Reports nothing. While /run/hog-tasks exists it first fills the service's TasksMax.
+import os
+import time
+
+if os.path.exists("/run/hog-tasks"):
+    for _ in range(300):
+        try:
+            if os.fork() == 0:
+                time.sleep(2.5)
+                os._exit(0)
+        except OSError:
+            break
+    time.sleep(2.5)
+print('{"schema":"edgegauge.plugin/v1","id":"hog_tasks","title":{"en":"Tasks","pt-BR":"Tarefas"},"items":[]}')

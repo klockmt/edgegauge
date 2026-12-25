@@ -1,8 +1,8 @@
 //! The query of `GET /api/v1/history`:
-//! `series=<id>` (repeated, at most 16) with either `period=15min|1h|24h|7d`
-//! or `from=<unix_s>&to=<unix_s>&points=<n>`.
+//! `series=<id>` (repeated, at most 16, each once) with either `period=15min|1h|24h|7d`
+//! or `from=<unix_s>&to=<unix_s>&points=<n>`, `n` at most 1000.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::api::{MAX_POINTS, MAX_SERIES, Period, Range, SAMPLE_INTERVAL_S};
 use crate::series::SeriesId;
@@ -50,7 +50,7 @@ impl HistoryQuery {
                 return Err(BadQuery);
             }
         }
-        if series.is_empty() || series.len() > MAX_SERIES {
+        if series.is_empty() || series.len() > MAX_SERIES || repeats(&series) {
             return Err(BadQuery);
         }
         Ok(HistoryQuery {
@@ -70,6 +70,12 @@ impl HistoryQuery {
             } => exact(from_unix_s, (to_unix_s - from_unix_s) as u32, points),
         }
     }
+}
+
+/// A series asked for twice would be answered twice: size for nothing.
+fn repeats(series: &[SeriesId]) -> bool {
+    let mut seen = BTreeSet::new();
+    !series.iter().all(|id| seen.insert(id))
 }
 
 /// Ends at the next step boundary, so that the points stay put from one poll to the next.
@@ -180,7 +186,8 @@ mod tests {
             "series=cpu.usage_pct&from=+1&to=2&points=1",
             "series=cpu.usage_pct&from=1&to=99999999999&points=1",
             "series=cpu.usage_pct&from=1&to=2&points=0",
-            "series=cpu.usage_pct&from=1&to=2&points=10001",
+            "series=cpu.usage_pct&from=1&to=2&points=1001",
+            "series=cpu.usage_pct&series=cpu.load_1m&series=cpu.usage_pct&period=1h",
             seventeen.as_str(),
         ];
         for query in bad {

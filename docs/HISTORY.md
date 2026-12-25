@@ -199,11 +199,13 @@ The queries ran with the files in the page cache.
 Memory with 150 series: the points waiting to be written were 5 178 (about 0.2 MB) when measured, and are never more
 than about 20 000 (under 1 MB); the index is one small entry per file. The resident set grew by 152 KiB at open.
 While the disk is full, the samples that wait can take about 2 MB. A query allocates what it answers with, up to about
-14 MB for 16 series of 10 000 points, and gives it back.
+14 MB for 16 series of 10 000 points, and gives it back. The API takes at most 1 000 points since then, a tenth of
+that, and at most about 1 MB of answer.
 
 ## Threads
 
-The agent has one thread.
+The agent has one thread for itself and one for file work, made at start and kept: with the service's `TasksMax` used up
+by plugins no other could be made. History questions are answered one at a time.
 
 | Work | Where | Why |
 |---|---|---|

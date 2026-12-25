@@ -2,6 +2,7 @@
 //! CORS header, so that no other site's page can read an answer.
 
 mod assets;
+pub mod connections;
 mod hosts;
 
 use std::future::Future;

@@ -12,8 +12,10 @@ pub use crate::series::SeriesId;
 
 /// The agent reads the machine and adds to the history this often.
 pub const SAMPLE_INTERVAL_S: u32 = 10;
-/// The most points a history answer holds per series.
-pub const MAX_POINTS: u32 = 10_000;
+/// The most points a history answer holds per series. With [`MAX_SERIES`] that keeps the largest
+/// answer near 1 MB, which the agent holds for every connection that does not read it. The page's
+/// periods are 168 points at most; a longer range is asked for in parts, by `from` and `to`.
+pub const MAX_POINTS: u32 = 1_000;
 /// The most series one history request may name.
 pub const MAX_SERIES: usize = 16;
 
@@ -194,6 +196,8 @@ pub enum InterfaceKind {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Interface {
+    /// As the system calls it, but for an adapter named after its MAC address, which is left out:
+    /// `enx`, `wlx` or `wwx`, numbered when there are several.
     pub name: String,
     pub kind: Option<InterfaceKind>,
     pub rx_bytes_per_s: Option<f64>,

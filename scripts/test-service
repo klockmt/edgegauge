@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs packaging/edgegauge.service in rootless podman containers with systemd, on a musl system
-# like the phone's and on an Oracle Linux like the VM's. Not part of scripts/check: it needs
-# podman and takes about 15 minutes.
+# like the phone's and on an Oracle Linux like the VM's, and attacks it there
+# (tests/service/load.sh). Not part of scripts/check: it needs podman, jq and about 20 minutes.
 #
 # A rootless container cannot show everything: IPAddressDeny= is not enforced (no BPF), the clock
 # cannot be set, SELinux is off and the kernel is this machine's. scripts/test-service-vm covers
@@ -12,6 +12,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work=target/service
+# shellcheck source=tests/service/load.sh
+. tests/service/load.sh
 tailnet4=100.64.0.7
 tailnet6=fd7a:115c:a1e0::7
 failures=0
@@ -36,6 +38,7 @@ stage_root() {
 	run install -Dm644 packaging/sysusers.d/edgegauge.conf "$root/usr/lib/sysusers.d/edgegauge.conf"
 	run install -Dm644 config/phone.toml "$root/etc/edgegauge/config.toml"
 	run install -Dm644 fixtures/plugin-phone.json "$root/usr/share/edgegauge-test/plugin-phone.json"
+	run install -Dm644 tests/service/attack.py "$root/usr/share/edgegauge-test/attack.py"
 }
 
 build_image() {
@@ -125,7 +128,6 @@ confinement() {
 	check '/usr is read-only' '! touch /usr/probe'
 	check 'the history is in the private state directory' 'test -d /var/lib/private/edgegauge && test "$(stat -c %a /var/lib/private)" = 700'
 	equals 'metrics.d is root'\''s' 'stat -c "%U:%G %a" /run/edgegauge/metrics.d' 'root:root 755'
-	local cgroup=/sys/fs/cgroup/system.slice/edgegauge.service
 	equals 'memory, tasks and CPU are limited' "cat $cgroup/memory.max $cgroup/pids.max $cgroup/cpu.max" \
 		"$(printf '134217728\n128\n50000 100000')"
 }
@@ -243,7 +245,12 @@ full_disk() {
 	start "edgegauge-test-$1-full" "$1" --tmpfs /var/lib/private:size=64k,mode=0700
 	tailnet_up $tailnet4
 	x 'dd if=/dev/zero of=/var/lib/private/filler bs=4k 2>/dev/null' || true
+	# Idle long enough for a thread made on demand to be gone, then no room for another.
+	sleep 15
+	x "systemctl set-property --runtime edgegauge TasksMax=\$(cat $cgroup/pids.current)"
 	eventually 360 'a full disk is logged' 'journalctl -u edgegauge | grep -q history_append_failed'
+	equals 'the history was written with no room for a thread' \
+		'systemctl show -p NRestarts --value edgegauge' 0
 	check 'and the agent goes on' "systemctl is-active -q edgegauge && curl -sf http://$tailnet4:8470/api/v1/status"
 	x 'rm /var/lib/private/filler && systemctl stop edgegauge'
 	[ "$(history_bytes)" -gt 0 ] && pass 'what waited is written when there is room' || fail 'nothing written after room was made'
@@ -266,6 +273,7 @@ scenario() {
 	x 'journalctl -u edgegauge -u init.scope | grep -iE "not support|BPF|firewall|ignoring|failed to" | cut -c1-200 | sort -u | head' || true
 	x 'systemd-analyze security edgegauge | tail -1' || true
 	[ "${KEEP:-}" = 1 ] || remove "$box"
+	load "$1"
 	full_disk "$1"
 }
 

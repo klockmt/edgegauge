@@ -221,6 +221,7 @@
           ]
         },
         "name": {
+          "description": "As the system calls it, but for an adapter named after its MAC address, which is left out:\n`enx`, `wlx` or `wwx`, numbered when there are several.",
           "type": "string"
         },
         "rx_bytes_per_s": {

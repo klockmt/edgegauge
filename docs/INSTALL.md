@@ -143,7 +143,8 @@ A privileged unit that writes reports to `metrics.d` before `multi-user.target` 
 ## If something is different
 
 - **Another port**: `port` under `[server]`, the firewall rules with it.
-- **The port is taken**: the service restarts every 5 s and logs `listen on <address>: …`.
+- **The port is taken**: the agent goes on sampling, logs `listen on <address>: …` once
+  (`listen_failed`) and tries again every 5 s.
 - **The machine is renamed**: restart the service; the sandbox keeps the name it started with.
 - **A plugin asks another machine**: the service reaches the tailnet and this machine only. Use a
   writer for `metrics.d` instead of widening the filter.

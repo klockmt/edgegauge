@@ -4,7 +4,9 @@ use std::error::Error;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
+use tokio::runtime::{Builder, Runtime};
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::agent::{self, Agent};
@@ -13,6 +15,25 @@ use crate::config::Config;
 use crate::demo::Demo;
 use crate::listen::{Door, Service};
 use crate::server::Source;
+use crate::server::connections::{self, Gate};
+
+/// Longer than the agent runs.
+const KEEP_THREAD: Duration = Duration::from_secs(365 * 24 * 3600);
+
+/// The runtime [`serve`] runs on: its own thread, and one for file work, made at once and kept.
+/// With the service's `TasksMax` used up by plugins, a thread that could not be made again would
+/// end the agent.
+pub fn runtime() -> io::Result<Runtime> {
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .thread_keep_alive(KEEP_THREAD)
+        .build()?;
+    runtime
+        .block_on(runtime.spawn_blocking(|| ()))
+        .map_err(io::Error::other)?;
+    Ok(runtime)
+}
 
 /// Runs until `SIGTERM` or `SIGINT`.
 pub async fn serve(options: &ServeOptions) -> Result<(), Box<dyn Error>> {
@@ -46,10 +67,39 @@ async fn answer<S: Source>(door: Door, source: Arc<S>) -> io::Result<()> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
-    let service = Service { source, hostname };
+    let gate = Gate::new(connections::LIMITS);
+    let service = Service {
+        source,
+        hostname,
+        gate,
+    };
     tokio::select! {
         served = door.answer(service) => served,
         _ = terminate.recv() => Ok(()),
         _ = interrupt.recv() => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::thread;
+
+    use super::*;
+
+    /// Holds its thread a moment, so that a second job cannot reuse it by luck.
+    fn thread_of_a_job() -> thread::ThreadId {
+        thread::sleep(Duration::from_millis(50));
+        thread::current().id()
+    }
+
+    #[test]
+    fn does_all_file_work_on_one_thread() {
+        let (first, second) = runtime().unwrap().block_on(async {
+            tokio::join!(
+                tokio::task::spawn_blocking(thread_of_a_job),
+                tokio::task::spawn_blocking(thread_of_a_job)
+            )
+        });
+        assert_eq!(first.unwrap(), second.unwrap());
     }
 }

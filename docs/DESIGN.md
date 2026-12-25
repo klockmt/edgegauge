@@ -43,7 +43,7 @@ Until v0.3 each machine has its own page. x86 and other distros are listed as su
 | Live updates | The page polls every 1 s while it is visible; these extra readings do not go into the history | Already proven on the phone; SSE can be added later as a MINOR change |
 | History | A local file of at most 1 GB, written in blocks every 5 minutes; at the limit the oldest data goes first. The limit is set in the agent's configuration file | Few flash writes; a power cut loses at most 5 minutes. Measured with a simulated year of 150 series, on a PC: about 55 MB after the first year and 4 MB more each later one ([`HISTORY.md`](HISTORY.md)) |
 | Where it is stored | `StateDirectory=edgegauge`, in `/var` | Works with `DynamicUser`: systemd keeps the directory and gives it to the service's user at each start. `/usr` stays immutable, and the file survives an image update |
-| Samples before the clock is right | Shown on the page, never written to the history until the clock is synchronised | The phone starts with a wrong date until the network sets it; wrong times would corrupt the levels |
+| Samples before the clock is right | Shown on the page, never written to the history until the clock is synchronised | The phone starts with a wrong date until the network sets it; wrong times would corrupt the levels. `timesyncd`'s marker is looked for at every sample; `timedated`, which speaks for chrony too, is asked once a minute until it says yes, or it would never stop |
 | History from a newer version | Never changed: the older agent leaves the file alone and starts another one. All files count together towards the 1 GB, and the oldest goes first | The phone's image can roll back by itself, and a rollback must not cost the history |
 | State of an item | The agent, not the page, decides ok / attention / problem | Page, hub and alerts always agree |
 
@@ -117,6 +117,7 @@ Tailscale and AdGuard: without them it cannot be reached, or the home has no DNS
 |---|---|---|
 | Access | Tailscale only. Listen on the addresses of `tailscale0`, IPv4 and IPv6, never on another; `Host` header check; no CORS headers; systemd sandbox with `IPAddressAllow` set to the tailnet's ranges and localhost, for plugins that ask a local service | Single user: being on the tailnet is enough. `tailscale serve` not used for now: its HTTPS publishes the host name in CT logs |
 | Waiting for the address | The agent does it (settled on 2026-12-25): it looks at the interface every 5 s, listens when an address appears and stops when it goes. No `tailscale wait` in the unit | The phone's image has no `tailscale-online.target`. Sampling and history start at boot without the tailnet, and a restarted `tailscaled` or a new address needs no restart. The interface is asked, so nothing is started and `tailscaled`'s socket is not needed |
+| Connections | 24 at once and 8 from one address, over every address the agent listens on; 10 s for a request's head, which also ends an idle connection; past 60 s a connection finishes the answer it is on, within another 60 s (settled on 2026-12-25) | A browser opens 6, and one device has two addresses, so another still gets in. A phone on a slow relayed connection has a minute or more for any answer; a client that does not read is cut. Each send buffer is 64 KiB: left to the kernel it grows to 2.5 MB, and what is not read counts in the service's memory |
 | The service's user | `DynamicUser=` with a user `edgegauge` named in `sysusers.d`, which systemd then uses | On musl there is no NSS: the D-Bus daemon cannot look a dynamic user up and drops the connection, and failed services and the clock go missing without an error |
 | `metrics.d` | `/run/edgegauge/metrics.d`, root's, made by `tmpfiles.d` | There at boot for privileged writers, with or without the agent, and kept when it restarts |
 | Hub's sandbox | Wider than the agent's: it must also reach Telegram | The tailnet-only address filter would block the alerts |
@@ -140,6 +141,11 @@ Tailscale and AdGuard: without them it cannot be reached, or the home has no DNS
 | `ProtectHome=read-only`, not `yes` | `yes` hides the disk of `/home` |
 | `DeviceAllow=char-rtc r` | Added by `ProtectClock=` itself |
 | `RootDirectory=` | It reads the host's `/proc`, `/sys` and mounts |
+
+Also shut, beyond what is rated: `/run/tailscale` is out of sight and no core is dumped.
+`RestrictNetworkInterfaces=lo tailscale0` was tried and left out (2026-12-25, in a virtual machine):
+systemd looks the names up once, at the start, so a `tailscale0` made later, at boot or by a
+restarted `tailscaled`, stayed blocked until the service was restarted.
 
 SELinux does not confine the service (it runs as `unconfined_service_t`); an own policy was not
 written.

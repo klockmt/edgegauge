@@ -7,7 +7,10 @@ description = "Read-only monitoring agent for edge servers"
 publish = false
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["json", "query"] }
+# The server under axum, driven here: axum's own gives no connection a time limit.
+hyper = { version = "1.5", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["service", "tokio"] }
 # The local day of the daily sums needs the time zone, which std does not read.
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 # The addresses of an interface, which std does not list.

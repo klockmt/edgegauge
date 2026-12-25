@@ -91,6 +91,7 @@ clock() {
 	eventually 12 'it listens once the address exists' 'curl -sf http://$tailnet4:8470/healthz'
 	sleep 15
 	check 'the wrong clock is reported as not synchronised' 'answer | grep -q "\"clock_synchronised\":false"'
+	eventually 50 'timedated is let stop while the clock is not set' '! systemctl is-active -q systemd-timedated'
 	systemctl stop edgegauge
 	check 'and nothing of it is written' '[ "$(history_bytes)" = 0 ]'
 	systemctl start edgegauge
@@ -140,6 +141,17 @@ filtered() {
 	check 'the service filter lets the tailnet in' 'from_peer 100.64.0.20 $status_url'
 	check 'and drops a LAN neighbour' '! from_peer 192.168.50.2 $status_url'
 	check 'and one over IPv6' '! from_peer fd00:50::2 "http://[$tailnet6]:8470/healthz"'
+}
+
+# What the unit keeps from the agent: tailscaled's socket, and a dump of its memory.
+hidden() {
+	local root=/proc/$(systemctl show -p MainPID --value edgegauge)/root
+	check "tailscaled's socket is out of its sight" "[ -z \"\$(ls $root/run/tailscale)\" ]"
+	local since
+	since=$(date +%T)
+	kill -ABRT "$(systemctl show -p MainPID --value edgegauge)"
+	check 'a crash leaves no core' "sleep 8; journalctl --since $since | grep -q 'disable core dumping'"
+	eventually 20 'and it is back' 'curl -sf http://$tailnet4:8470/healthz'
 }
 
 # A plugin that says who it can reach: this machine, a tailnet one and a LAN one.
@@ -231,6 +243,7 @@ first_boot() {
 	# So that the shutdown can be read after the reboot.
 	mkdir -p /var/log/journal && journalctl --flush
 	wrong_clock_at_boot
+	mkdir -p /run/tailscale && touch /run/tailscale/tailscaled.sock
 	install_it
 	clock "$now"
 	figures
@@ -238,15 +251,24 @@ first_boot() {
 	filtered
 	outbound
 	memory_limit
+	hidden
 	selinux
 	systemd-analyze security edgegauge | tail -1
 	curl -s http://$tailnet4:8470/api/v1/capabilities | grep -o '"oldest_unix_s":[0-9]*' >/root/oldest
 }
 
+# The end of the previous boot's journal only: that boot crashes the service on purpose.
+stopped_cleanly() {
+	local end
+	end=$(journalctl -b -1 -u edgegauge -o cat | tail -3)
+	echo "$end" | grep -vE '^\{' | sed 's/^/        /'
+	check 'it stopped cleanly at shutdown' \
+		'grep -q "Deactivated successfully" <<<"$end" && ! grep -qE "history_flush_failed|Failed with result" <<<"$end"'
+}
+
 after_reboot() {
 	check 'it started at boot, before the tailnet' 'systemctl is-active -q edgegauge && ! ss -ltnH "sport = :8470" | grep -q .'
-	check 'it stopped cleanly at shutdown' \
-		'journalctl -b -1 -u edgegauge | grep -q "Deactivated successfully" && ! journalctl -b -1 -u edgegauge | grep -qE "history_flush_failed|Failed with result"'
+	stopped_cleanly
 	tailnet_up
 	eventually 12 'it listens once the address is back' 'curl -sf http://$tailnet4:8470/healthz'
 	check 'the history is older than the boot' \

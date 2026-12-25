@@ -66,7 +66,32 @@ All notable changes to this project are written here, in the form of
   with no path of the build machine in it.
 - How to install, check, update, go back and remove, in `docs/INSTALL.md`.
 - `scripts/test-service` and `scripts/test-service-vm` run the service in containers and in a
-  virtual machine, without root.
+  virtual machine, without root; the first also attacks it at full load under the unit's limits.
+
+### Security
+
+- A connection is held to limits: 24 at once, 8 from one address, 10 s for a request to arrive, idle
+  ones included, and about two minutes at most, so that one device cannot use up the agent's
+  descriptors or keep the page out with requests it never finishes or answers it never reads.
+- A history request takes at most 1000 points (before: 10000) and names each series once, which
+  keeps an answer near 1 MB.
+- History requests are answered one at a time, so that many of them do not add up in memory and the
+  sample waits behind one at most.
+- Each connection's send buffer is 64 KiB: the kernel grew it to 2.5 MB, so answers left unread
+  filled the service's memory.
+- The service no longer sees tailscaled's socket, and a crash of it leaves no core dump.
+- An adapter named after its MAC address (`enx001122334455`) is shown as `enx`, in the interfaces
+  and in a temperature sensor named after it, so that no MAC address reaches the API or the page.
+  The network's history is not affected: its series carry no interface name.
+
+### Fixed
+
+- A history request while plugins held all the service's tasks ended the agent: the thread that
+  reads the files is now made at start and kept.
+- A port taken by another program no longer ends the agent, and with it the sampling: it is said
+  once and tried again every 5 s.
+- While the clock is not synchronised, `timedated` is asked once a minute and no longer at every
+  sample, which kept it running for good.
 - A plugin report holds at most 128 items and 16 sums, and no text over 200 characters.
 - A plugin that keeps naming new figures is reported as failed: 256 ids per plugin, 32 its own and 1024 shared by all, while the agent runs.
 - What a plugin leaves outside its process group (`setsid`) is ended after the sample and logged.

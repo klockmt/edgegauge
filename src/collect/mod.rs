@@ -17,6 +17,7 @@ mod filesystems;
 mod machine;
 mod memory;
 mod mounts;
+mod names;
 mod network;
 mod processes;
 mod rates;
@@ -98,7 +99,9 @@ impl Collector {
     /// Reads the machine once.
     pub async fn read(&mut self) -> Reading {
         let failed_services = self.failed.read(&mut *self.bus).await;
-        let clock_synchronised = self.clock.read(&self.root, &mut *self.bus).await;
+        let now = self.stopwatch.now();
+        let clock = self.clock.read(&self.root, &mut *self.bus, now);
+        let clock_synchronised = clock.await;
         Reading {
             failed_services,
             clock_synchronised,

@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
-use super::files;
 use super::rates::{Rates, Totals};
+use super::{files, names};
 use crate::api::{Interface, InterfaceKind};
 
 /// `ARPHRD_ETHER` and `ARPHRD_RAWIP`, what `/sys/class/net/<name>/type` says.
@@ -22,24 +22,35 @@ impl NetworkReader {
         let mut totals = totals(&files::text(root, "proc/net/dev")?);
         // Virtual ones (loopback, bridges, tunnels, containers) have no device behind them.
         totals.retain(|name, _| root.join(format!("sys/class/net/{name}/device")).exists());
-        let mut names: Vec<String> = totals.keys().cloned().collect();
         let first = default_route(root);
+        let speeds = self.rates.since_last(now, totals.clone());
         // shortcut: a default route on a bridge or bond names no physical interface and the list
         // stays by name; follow its `lower_*` links if such a server shows up.
-        names.sort_by_key(|name| (Some(name) != first.as_ref(), name.clone()));
-        let speeds = self.rates.since_last(now, totals);
-        let listed = |name: String| {
-            let speed = speeds.get(&name).copied().unwrap_or_default();
-            interface(root, name, speed)
+        let mut names = shown_names(totals.into_keys().collect());
+        names.sort_by_key(|(real, _)| Some(real) != first.as_ref());
+        let listed = |(real, shown): (String, String)| {
+            let speed = speeds.get(&real).copied().unwrap_or_default();
+            interface(root, &real, shown, speed)
         };
         Some(names.into_iter().map(listed).collect())
     }
 }
 
-fn interface(root: &Path, name: String, speed: [Option<f64>; 2]) -> Interface {
+/// Each interface with the name it is shown by, in the order of the real names: a number told by
+/// that order stays put when the default route moves.
+// shortcut: two adapters of one kind that are named after their MAC are told apart by that order,
+// so plugging in another may move a number.
+fn shown_names(mut real: Vec<String>) -> Vec<(String, String)> {
+    real.sort();
+    let mut shown: Vec<String> = real.iter().map(|name| names::without_mac(name)).collect();
+    names::number_repeats(&mut shown);
+    real.into_iter().zip(shown).collect()
+}
+
+fn interface(root: &Path, real: &str, shown: String, speed: [Option<f64>; 2]) -> Interface {
     Interface {
-        kind: kind(root, &name),
-        name,
+        kind: kind(root, real),
+        name: shown,
         rx_bytes_per_s: speed[0],
         tx_bytes_per_s: speed[1],
     }
@@ -158,6 +169,24 @@ mod tests {
         ];
         assert_eq!(kinds, wanted.map(Some));
         assert_eq!(list[0].rx_bytes_per_s, None);
+    }
+
+    #[test]
+    fn leaves_the_mac_address_out_of_an_adapters_name() {
+        let tree = Tree::new();
+        let adapters = ["enx66778899aabb", "enx001122334455", "wlx001122334455"];
+        let line = |name: &&str| format!("  {name}: 1 1 0 0 0 0 0 0 1 1 0\n");
+        let dev: String = adapters.iter().map(line).collect();
+        tree.file("proc/net/dev", format!("a\nb\n{dev}"));
+        for name in adapters {
+            tree.file(&format!("sys/class/net/{name}/device/x"), "")
+                .file(&format!("sys/class/net/{name}/type"), "1");
+        }
+        // The default route moves to the second adapter: its name stays `enx 2`.
+        let route = "enx66778899aabb\t00000000\t0101A8C0\t0003\t0\t0\t1\t00000000\n";
+        tree.file("proc/net/route", route);
+        let list = NetworkReader::default().read(tree.root(), Instant::now());
+        assert_eq!(names(&list.expect("interfaces")), ["enx 2", "enx", "wlx"]);
     }
 
     #[test]
