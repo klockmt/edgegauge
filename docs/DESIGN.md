@@ -142,6 +142,11 @@ Tailscale and AdGuard: without them it cannot be reached, or the home has no DNS
 | `DeviceAllow=char-rtc r` | Added by `ProtectClock=` itself |
 | `RootDirectory=` | It reads the host's `/proc`, `/sys` and mounts |
 
+Also shut, beyond what is rated: `/run/tailscale` is out of sight and no core is dumped.
+`RestrictNetworkInterfaces=lo tailscale0` was tried and left out (2026-12-25, in a virtual machine):
+systemd looks the names up once, at the start, so a `tailscale0` made later, at boot or by a
+restarted `tailscaled`, stayed blocked until the service was restarted.
+
 SELinux does not confine the service (it runs as `unconfined_service_t`); an own policy was not
 written.
 

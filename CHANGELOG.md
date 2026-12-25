@@ -77,6 +77,7 @@ All notable changes to this project are written here, in the form of
   keeps an answer near 1 MB.
 - History requests are answered one at a time, so that many of them do not add up in memory and the
   sample waits behind one at most.
+- The service no longer sees tailscaled's socket, and a crash of it leaves no core dump.
 
 ### Fixed
 

@@ -142,6 +142,17 @@ filtered() {
 	check 'and one over IPv6' '! from_peer fd00:50::2 "http://[$tailnet6]:8470/healthz"'
 }
 
+# What the unit keeps from the agent: tailscaled's socket, and a dump of its memory.
+hidden() {
+	local root=/proc/$(systemctl show -p MainPID --value edgegauge)/root
+	check "tailscaled's socket is out of its sight" "[ -z \"\$(ls $root/run/tailscale)\" ]"
+	local since
+	since=$(date +%T)
+	kill -ABRT "$(systemctl show -p MainPID --value edgegauge)"
+	check 'a crash leaves no core' "sleep 8; journalctl --since $since | grep -q 'disable core dumping'"
+	eventually 20 'and it is back' 'curl -sf http://$tailnet4:8470/healthz'
+}
+
 # A plugin that says who it can reach: this machine, a tailnet one and a LAN one.
 reach_plugin() {
 	cat >/usr/lib/edgegauge/plugins.d/reach <<'EOF'
@@ -231,6 +242,7 @@ first_boot() {
 	# So that the shutdown can be read after the reboot.
 	mkdir -p /var/log/journal && journalctl --flush
 	wrong_clock_at_boot
+	mkdir -p /run/tailscale && touch /run/tailscale/tailscaled.sock
 	install_it
 	clock "$now"
 	figures
@@ -238,6 +250,7 @@ first_boot() {
 	filtered
 	outbound
 	memory_limit
+	hidden
 	selinux
 	systemd-analyze security edgegauge | tail -1
 	curl -s http://$tailnet4:8470/api/v1/capabilities | grep -o '"oldest_unix_s":[0-9]*' >/root/oldest

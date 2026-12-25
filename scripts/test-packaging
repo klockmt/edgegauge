@@ -30,6 +30,12 @@ lacks "$unit" '^ProtectHome=(yes|tmpfs|true)$'
 # Listing the interfaces needs netlink, D-Bus a local socket.
 has "$unit" 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK'
 
+# tailscaled's socket is of no use to the agent or a plugin, and a core dump would keep its memory.
+has "$unit" 'InaccessiblePaths=-/run/tailscale'
+has "$unit" 'LimitCORE=0'
+# systemd looks the names up once, at the start: a tailscale0 made later stays blocked for good.
+lacks "$unit" '^RestrictNetworkInterfaces='
+
 has packaging/sysusers.d/edgegauge.conf 'u edgegauge - "edgegauge agent"'
 has packaging/tmpfiles.d/edgegauge.conf 'd /run/edgegauge/metrics.d 0755 root root -'
 
