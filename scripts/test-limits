@@ -4,7 +4,7 @@
 # Usage: scripts/test-limits [binary]    (default: the debug build)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-binary=${1:-target/debug/edgegauge}
+binary=${1:-${CARGO_TARGET_DIR:-target}/debug/edgegauge}
 [ $# -gt 0 ] || cargo build --quiet --locked
 work=$(mktemp -d)
 agent=

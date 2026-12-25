@@ -434,6 +434,7 @@ its sandbox. A plugin there:
   can write where the agent can, which includes the history: leave that alone;
 - reaches this machine (`127.0.0.1`, `::1`) and the tailnet, and no other address; a name resolves
   only through a resolver on this machine or in the tailnet;
+- does not see `/run/tailscale`, so the `tailscale` command has no answer there;
 - cannot run code it compiles while running (Node and other JIT runtimes), and gets "operation not
   permitted" from calls that change users, owners, mounts or priorities;
 - shares the service's limits with the agent: 128 MB of memory, 128 tasks, half a core. A plugin
