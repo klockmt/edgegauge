@@ -1,0 +1,260 @@
+{
+  "$defs": {
+    "Item": {
+      "additionalProperties": false,
+      "description": "One figure of a plugin.",
+      "properties": {
+        "id": {
+          "description": "Stable: history and problems refer to it. `[a-z0-9_]`, at most 64.",
+          "pattern": "^[a-z0-9_]{1,64}$",
+          "type": "string"
+        },
+        "label": {
+          "$ref": "#/$defs/Localized"
+        },
+        "state": {
+          "$ref": "#/$defs/State",
+          "description": "Only the plugin knows its device's limits, so it decides this."
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "state"
+      ],
+      "type": "object"
+    },
+    "Localized": {
+      "additionalProperties": false,
+      "description": "A text in both languages of the page.",
+      "properties": {
+        "en": {
+          "type": "string"
+        },
+        "pt-BR": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "en",
+        "pt-BR"
+      ],
+      "type": "object"
+    },
+    "PluginSchema": {
+      "description": "The value of `schema` in a report.",
+      "enum": [
+        "edgegauge.plugin/v1"
+      ],
+      "type": "string"
+    },
+    "State": {
+      "description": "The state of an item, and of the whole machine.",
+      "enum": [
+        "ok",
+        "attention",
+        "problem"
+      ],
+      "type": "string"
+    },
+    "Sum": {
+      "description": "A figure the agent computes from the history, once per local day. The plugin keeps no state.\n\nThe result shows up as one more item of the plugin, with `id` and `label` as declared here.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Integral over the day of the item `power` (unit `w`), in `wh`.",
+          "properties": {
+            "id": {
+              "pattern": "^[a-z0-9_]{1,64}$",
+              "type": "string"
+            },
+            "kind": {
+              "const": "daily_energy",
+              "type": "string"
+            },
+            "label": {
+              "$ref": "#/$defs/Localized"
+            },
+            "power": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "label",
+            "power"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Seconds of the day during which the item `item` was above the item `limit` (same unit).",
+          "properties": {
+            "id": {
+              "pattern": "^[a-z0-9_]{1,64}$",
+              "type": "string"
+            },
+            "item": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "daily_time_above",
+              "type": "string"
+            },
+            "label": {
+              "$ref": "#/$defs/Localized"
+            },
+            "limit": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "label",
+            "item",
+            "limit"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Unit": {
+      "description": "The unit of a number. The names match the suffixes of the API's field names.",
+      "enum": [
+        "count",
+        "pct",
+        "bytes",
+        "bytes_per_s",
+        "s",
+        "ms",
+        "c",
+        "mhz",
+        "v",
+        "a",
+        "w",
+        "wh"
+      ],
+      "type": "string"
+    },
+    "Value": {
+      "description": "A typed value. A value that could not be read is `null` in place of this object.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "number": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "number",
+              "type": "string"
+            },
+            "unit": {
+              "$ref": "#/$defs/Unit"
+            }
+          },
+          "required": [
+            "type",
+            "number",
+            "unit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "boolean": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "boolean",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "boolean"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "$ref": "#/$defs/Localized"
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One plugin's report.\n\n```\n# use edgegauge::plugin_format::Report;\nlet json = br#\"{\"schema\":\"edgegauge.plugin/v1\",\"id\":\"phone\",\n  \"title\":{\"en\":\"Phone\",\"pt-BR\":\"Celular\"},\"items\":[]}\"#;\nassert_eq!(Report::parse(json).unwrap().id, \"phone\");\n```",
+  "properties": {
+    "id": {
+      "description": "`[a-z0-9_-]`, at most 64.",
+      "pattern": "^[a-z0-9_-]{1,64}$",
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/Item"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "$ref": "#/$defs/PluginSchema"
+    },
+    "sums": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Sum"
+      },
+      "type": "array"
+    },
+    "title": {
+      "$ref": "#/$defs/Localized"
+    },
+    "ttl_s": {
+      "default": null,
+      "description": "How long a file in `metrics.d` stays valid after it was written. Required there, ignored for exec.",
+      "format": "uint32",
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "title",
+    "items"
+  ],
+  "title": "Report",
+  "type": "object"
+}

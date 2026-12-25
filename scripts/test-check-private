@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Tests scripts/check-private on throwaway repositories. The bad values are put
+# together here so that this file does not hold them.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+# expect <name> <content of the tracked file> <wanted exit status>
+expect() {
+	local repo="$work/$1" status=0
+	git init -q "$repo"
+	printf '%s\n' "$2" >"$repo/file"
+	git -C "$repo" add file
+	"$here/check-private" "$repo" >/dev/null 2>&1 || status=$?
+	[ "$status" = "$3" ] && return 0
+	echo "test-check-private: $1: exit $status, wanted $3" >&2
+	exit 1
+}
+
+expect clean 'cd $HOME and read /proc/stat on /home' 0
+expect home_path "$(printf '/%s/%s/notes' home someone)" 1
+expect private_key "$(printf -- '-----BEGIN %s KEY-----' 'OPENSSH PRIVATE')" 1
+expect mail_address "$(printf '%s@%s' someone example.org)" 1
+expect systemd_unit 'getty@tty1.service' 0

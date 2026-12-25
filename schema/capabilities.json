@@ -1,0 +1,142 @@
+{
+  "$defs": {
+    "CapabilitiesSchema": {
+      "enum": [
+        "edgegauge.capabilities/v1"
+      ],
+      "type": "string"
+    },
+    "HistoryInfo": {
+      "properties": {
+        "limit_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "oldest_unix_s": {
+          "description": "The time of the oldest point kept; `null` while nothing is recorded.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "used_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "limit_bytes",
+        "used_bytes",
+        "oldest_unix_s"
+      ],
+      "type": "object"
+    },
+    "Period": {
+      "enum": [
+        "15min",
+        "1h",
+        "24h",
+        "7d"
+      ],
+      "type": "string"
+    },
+    "PeriodShape": {
+      "properties": {
+        "period": {
+          "$ref": "#/$defs/Period"
+        },
+        "points": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "step_s": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "step_s",
+        "points"
+      ],
+      "type": "object"
+    },
+    "SeriesId": {
+      "description": "The id of one series, sent and received as its text.\n\n```\n# use edgegauge::series::SeriesId;\nlet id: SeriesId = \"disks.used_bytes:/\".parse().unwrap();\nassert_eq!(id, SeriesId::DiskUsedBytes(\"/\".to_owned()));\nassert_eq!(id.to_string(), \"disks.used_bytes:/\");\n```",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/capabilities`: what this agent can be asked.",
+  "properties": {
+    "agent_version": {
+      "type": "string"
+    },
+    "containers": {
+      "type": "boolean"
+    },
+    "history": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HistoryInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`null`: this agent has no usable history."
+    },
+    "max_points": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_series": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "items": {
+        "$ref": "#/$defs/PeriodShape"
+      },
+      "type": "array"
+    },
+    "sample_interval_s": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schema": {
+      "$ref": "#/$defs/CapabilitiesSchema"
+    },
+    "series": {
+      "description": "The series of the latest sample.",
+      "items": {
+        "$ref": "#/$defs/SeriesId"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema",
+    "agent_version",
+    "sample_interval_s",
+    "periods",
+    "max_points",
+    "max_series",
+    "series",
+    "history",
+    "containers"
+  ],
+  "title": "Capabilities",
+  "type": "object"
+}

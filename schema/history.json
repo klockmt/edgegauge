@@ -1,0 +1,95 @@
+{
+  "$defs": {
+    "HistorySchema": {
+      "enum": [
+        "edgegauge.history/v1"
+      ],
+      "type": "string"
+    },
+    "Series": {
+      "description": "One series as columns of `points` values each; `null` where nothing was recorded.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/SeriesId"
+        },
+        "max": {
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "mean": {
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "min": {
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "mean",
+        "min",
+        "max"
+      ],
+      "type": "object"
+    },
+    "SeriesId": {
+      "description": "The id of one series, sent and received as its text.\n\n```\n# use edgegauge::series::SeriesId;\nlet id: SeriesId = \"disks.used_bytes:/\".parse().unwrap();\nassert_eq!(id, SeriesId::DiskUsedBytes(\"/\".to_owned()));\nassert_eq!(id.to_string(), \"disks.used_bytes:/\");\n```",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/history`. The series are in the order they were asked for.",
+  "properties": {
+    "from_unix_s": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "points": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schema": {
+      "$ref": "#/$defs/HistorySchema"
+    },
+    "series": {
+      "items": {
+        "$ref": "#/$defs/Series"
+      },
+      "type": "array"
+    },
+    "step_s": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema",
+    "from_unix_s",
+    "step_s",
+    "points",
+    "series"
+  ],
+  "title": "HistoryAnswer",
+  "type": "object"
+}

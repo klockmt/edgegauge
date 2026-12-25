@@ -66,6 +66,7 @@ Minimum and maximum are kept so that a mean does not hide a peak.
 | State | Each plugin gives the state (ok / attention / problem) of its own items | Only the plugin knows the device's limits |
 | Phone's plugin | Rust, in the `hanoip-mainline-server` repo: battery, power, charge limit, boot slot, watchdog | Device code stays with the device. The six other Python programs there are ported later (its issue #62) |
 | Day energy, time above the charge limit | Computed by the agent from the history. The plugin declares, in the plugin format, which of its figures to add up and how | The plugin keeps no state of its own, and the agent needs to know nothing about batteries |
+| How a plugin declares a sum | A list `sums` in its report. `daily_energy`: the integral of one item in W, in Wh. `daily_time_above`: the seconds one item was above another of the same unit, the limit being an item itself. Per local day; the result is one more item of that plugin, `null` with no history or no synchronised clock. Only measured time counts: across a gap a sample stands for one interval (settled on 2026-12-24) | Covers both figures with nothing about batteries in the core; a day with holes adds up to less, never to a guess |
 | AdGuard | A plugin, later | Its login never enters the core |
 
 ### API and page
@@ -140,7 +141,6 @@ Tailscale and AdGuard: without them it cannot be reached, or the home has no DNS
 
 For v0.1:
 
-- The exact form in which a plugin declares what to add up.
 - Whether the newer agent joins the file an older one wrote during a rollback, or only reads it.
 - Temperature limits on machines without a plugin: the core reads the sensors, but only the phone has limits today.
 

@@ -1,0 +1,33 @@
+# edgegauge configuration. Every key is optional; the values here are the defaults,
+# and commented keys have no value by default. Pass the file with `serve --config`.
+
+[machine]
+# What is read from the machine can be replaced.
+# kind = "phone"        # or "server"
+# name = "moto-g60"
+
+[thresholds]
+# A disk this full asks for attention, or is a problem.
+disk_used_attention_pct = 85
+disk_used_problem_pct = 95
+# Less memory available than this asks for attention, or is a problem.
+memory_available_attention_pct = 15
+memory_available_problem_pct = 7
+
+[services]
+# A failed unit is "attention", and "problem" when it is listed here. On a phone that is
+# only reached over Tailscale and serves the home's DNS, for example:
+# essential = ["sshd.service", "tailscaled.service", "adguardhome.service"]
+essential = []
+
+[history]
+# From 1000000 to 1000000000 (1 GB). At the limit the oldest data goes first.
+limit_bytes = 1000000000
+dir = "/var/lib/edgegauge"
+
+[server]
+port = 8470
+
+[plugins]
+exec_dirs = ["/usr/lib/edgegauge/plugins.d"]
+metrics_dirs = ["/run/edgegauge/metrics.d"]

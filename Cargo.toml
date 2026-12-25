@@ -1,0 +1,33 @@
+[package]
+name = "edgegauge"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+description = "Read-only monitoring agent for edge servers"
+publish = false
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+# The local day of the daily sums needs the time zone, which std does not read.
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+schemars = "1.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# `process` and `io-util` are for the exec plugins.
+tokio = { version = "1.55", features = ["io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
+
+[dev-dependencies]
+tokio = { version = "1.55", features = ["test-util"] }
+tower = { version = "0.5", features = ["util"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+# A panic in the sampling loop must restart the whole agent, not leave a server with no samples.
+panic = "abort"
+strip = true

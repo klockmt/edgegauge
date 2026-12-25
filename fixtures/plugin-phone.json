@@ -1,0 +1,174 @@
+{
+  "schema": "edgegauge.plugin/v1",
+  "id": "phone",
+  "title": {
+    "en": "Phone",
+    "pt-BR": "Celular"
+  },
+  "ttl_s": 30,
+  "items": [
+    {
+      "id": "battery_percent",
+      "label": {
+        "en": "Battery",
+        "pt-BR": "Bateria"
+      },
+      "value": {
+        "type": "number",
+        "number": 78,
+        "unit": "pct"
+      },
+      "state": "ok"
+    },
+    {
+      "id": "charge_limit",
+      "label": {
+        "en": "Charge limit",
+        "pt-BR": "Limite de carga"
+      },
+      "value": {
+        "type": "number",
+        "number": 80,
+        "unit": "pct"
+      },
+      "state": "ok"
+    },
+    {
+      "id": "charging",
+      "label": {
+        "en": "Charging",
+        "pt-BR": "Carregando"
+      },
+      "value": {
+        "type": "boolean",
+        "boolean": true
+      },
+      "state": "ok"
+    },
+    {
+      "id": "power",
+      "label": {
+        "en": "Power",
+        "pt-BR": "Potência"
+      },
+      "value": {
+        "type": "number",
+        "number": 2.9,
+        "unit": "w"
+      },
+      "state": "ok"
+    },
+    {
+      "id": "voltage",
+      "label": {
+        "en": "Voltage",
+        "pt-BR": "Tensão"
+      },
+      "value": {
+        "type": "number",
+        "number": 4.12,
+        "unit": "v"
+      },
+      "state": "ok"
+    },
+    {
+      "id": "temperature",
+      "label": {
+        "en": "Battery temperature",
+        "pt-BR": "Temperatura da bateria"
+      },
+      "value": {
+        "type": "number",
+        "number": 33,
+        "unit": "c"
+      },
+      "state": "ok"
+    },
+    {
+      "id": "cycles",
+      "label": {
+        "en": "Cycles",
+        "pt-BR": "Ciclos"
+      },
+      "value": {
+        "type": "number",
+        "number": 212,
+        "unit": "count"
+      },
+      "state": "ok"
+    },
+    {
+      "id": "boot_slot",
+      "label": {
+        "en": "Boot slot",
+        "pt-BR": "Partição de boot"
+      },
+      "value": {
+        "type": "text",
+        "text": {
+          "en": "b",
+          "pt-BR": "b"
+        }
+      },
+      "state": "ok"
+    },
+    {
+      "id": "slot_marked_good",
+      "label": {
+        "en": "Slot marked good",
+        "pt-BR": "Partição aprovada"
+      },
+      "value": {
+        "type": "boolean",
+        "boolean": true
+      },
+      "state": "ok"
+    },
+    {
+      "id": "watchdog_active",
+      "label": {
+        "en": "Watchdog active",
+        "pt-BR": "Watchdog ativo"
+      },
+      "value": {
+        "type": "boolean",
+        "boolean": true
+      },
+      "state": "ok"
+    },
+    {
+      "id": "watchdog_resets",
+      "label": {
+        "en": "Watchdog resets",
+        "pt-BR": "Reinícios pelo watchdog"
+      },
+      "value": {
+        "type": "number",
+        "number": 0,
+        "unit": "count"
+      },
+      "state": "ok"
+    }
+  ],
+  "sums": [
+    {
+      "kind": "daily_energy",
+      "id": "energy_today",
+      "label": {
+        "en": "Energy used today",
+        "pt-BR": "Energia usada hoje"
+      },
+      "power": "power"
+    },
+    {
+      "kind": "daily_time_above",
+      "id": "above_limit_today",
+      "label": {
+        "en": "Above the limit today",
+        "pt-BR": "Acima do limite hoje"
+      },
+      "item": "battery_percent",
+      "limit": "charge_limit"
+    }
+  ]
+}
