@@ -144,11 +144,11 @@ async fn answers_history_for_the_period_that_ends_now() {
     let dir = TempDir::new("agent");
     let (agent, _) = agent(&dir, "");
     let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
-    let pairs = [pair("series", "cpu.usage_pct"), pair("period", "15min")];
+    let pairs = [pair("series", "cpu.usage_pct"), pair("period", "10min")];
     let query = HistoryQuery::parse(&pairs).unwrap();
     let answer = agent.history(query).await.unwrap();
-    assert_eq!((answer.step_s, answer.points), (10, 90));
-    assert_eq!(answer.series[0].mean.len(), 90);
+    assert_eq!((answer.step_s, answer.points), (10, 60));
+    assert_eq!(answer.series[0].mean.len(), 60);
 }
 
 #[tokio::test]

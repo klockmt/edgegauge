@@ -277,8 +277,8 @@ pub struct Plugin {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum Period {
-    #[serde(rename = "15min")]
-    Minutes15,
+    #[serde(rename = "10min")]
+    Minutes10,
     #[serde(rename = "1h")]
     Hour,
     #[serde(rename = "24h")]
@@ -288,12 +288,12 @@ pub enum Period {
 }
 
 impl Period {
-    pub const ALL: [Period; 4] = [Period::Minutes15, Period::Hour, Period::Day, Period::Week];
+    pub const ALL: [Period; 4] = [Period::Minutes10, Period::Hour, Period::Day, Period::Week];
 
     /// The name in `?period=`.
     pub fn name(self) -> &'static str {
         match self {
-            Period::Minutes15 => "15min",
+            Period::Minutes10 => "10min",
             Period::Hour => "1h",
             Period::Day => "24h",
             Period::Week => "7d",
@@ -302,7 +302,7 @@ impl Period {
 
     pub fn step_s(self) -> u32 {
         match self {
-            Period::Minutes15 => 10,
+            Period::Minutes10 => 10,
             Period::Hour => 60,
             Period::Day => 900,
             Period::Week => 3600,
@@ -311,7 +311,7 @@ impl Period {
 
     pub fn points(self) -> u32 {
         match self {
-            Period::Minutes15 => 90,
+            Period::Minutes10 => 60,
             Period::Hour => 60,
             Period::Day => 96,
             Period::Week => 168,

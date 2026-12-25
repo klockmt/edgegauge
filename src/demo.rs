@@ -182,7 +182,7 @@ mod tests {
             .unwrap();
         assert!(range.series[0].mean.iter().all(Option::is_none));
         let first = demo("first-run");
-        let answer = first.history(query("period=15min")).await.unwrap();
+        let answer = first.history(query("period=10min")).await.unwrap();
         assert!(answer.series[0].mean.iter().all(Option::is_none));
         assert!(first.capabilities().await.series.is_empty());
         assert_eq!(first.status().await.time.unix_s, 1000);

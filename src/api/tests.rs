@@ -45,7 +45,7 @@ fn names_periods_and_shapes_as_the_page_uses_them() {
         let json = serde_json::to_value(period).unwrap();
         assert_eq!(json, period.name());
     }
-    assert_eq!(Period::Minutes15.points() * Period::Minutes15.step_s(), 900);
+    assert_eq!(Period::Minutes10.points() * Period::Minutes10.step_s(), 600);
     assert_eq!(Period::Hour.points() * Period::Hour.step_s(), 3600);
     assert_eq!(Period::Day.points() * Period::Day.step_s(), 86_400);
     assert_eq!(Period::Week.points() * Period::Week.step_s(), 604_800);

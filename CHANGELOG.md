@@ -77,6 +77,7 @@ All notable changes to this project are written here, in the form of
 - The charts have marks to read them by: 20, 40, 60 and 80 for percent and °C, 0 for the network.
 - On a phone the blocks keep a margin from the sides of the screen.
 - A pixel by the age of the figures is green while the page gets answers and red when they stop.
+- The shortest period of the history and its charts is 10 minutes, no longer 15 (`period=10min`).
 - The page moves with its changes: charts, gauges, folds and the chosen period. It stays still for a
   person who asked for less motion.
 

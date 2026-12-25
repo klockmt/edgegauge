@@ -10,7 +10,7 @@ import { detailView } from './view.js';
 import { titleView } from './view-top.js';
 import { createWords, pickLanguage } from './words.js';
 
-const PERIODS = ['15min', '1h', '24h', '7d'];
+const PERIODS = ['10min', '1h', '24h', '7d'];
 const HISTORY_TIMEOUT_MS = 10000;
 
 const bar = document.getElementById('bar');

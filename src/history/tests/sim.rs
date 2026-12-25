@@ -212,7 +212,7 @@ async fn timed(history: &History, ids: &[SeriesId], end: i64, label: &str, lengt
 
 async fn queries(history: &History, end: i64, days: i64) {
     let ids: Vec<SeriesId> = shapes().into_iter().map(|s| s.0).take(16).collect();
-    timed(history, &ids, end, "15 min", 900, 10).await;
+    timed(history, &ids, end, "10 min", 600, 10).await;
     timed(history, &ids, end, "1 h", 3_600, 60).await;
     timed(history, &ids, end, "24 h", DAY, 900).await;
     timed(history, &ids, end, "7 d", 7 * DAY, 3_600).await;

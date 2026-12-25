@@ -100,8 +100,8 @@ fn serves_the_demo_and_stops_on_a_signal() {
     let status = server.get("/api/v1/status");
     assert!(status.starts_with("HTTP/1.1 200"), "{status}");
     assert!(status.contains(r#""state":"problem""#), "{status}");
-    let history = server.get("/api/v1/history?series=cpu.usage_pct&period=15min");
-    assert!(history.contains(r#""points":90"#), "{history}");
+    let history = server.get("/api/v1/history?series=cpu.usage_pct&period=10min");
+    assert!(history.contains(r#""points":60"#), "{history}");
     assert!(server.get("/").contains("<title>edgegauge</title>"));
     assert!(
         server

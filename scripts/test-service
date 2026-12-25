@@ -188,9 +188,9 @@ address_changes() {
 	equals 'all of it without a restart' 'systemctl show -p NRestarts --value edgegauge' 0
 }
 
-# Points of the last 15 minutes that hold a figure.
+# Points of the last 10 minutes that hold a figure.
 points() {
-	x "curl -sf 'http://$tailnet4:8470/api/v1/history?series=cpu.usage_pct&period=15min'" |
+	x "curl -sf 'http://$tailnet4:8470/api/v1/history?series=cpu.usage_pct&period=10min'" |
 		jq '[.series[0].mean[] | select(. != null)] | length'
 }
 

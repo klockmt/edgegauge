@@ -144,10 +144,10 @@ test('asks the history of a period only when it can have changed', async () => {
 	at = 60000;
 	await history.refresh('1h', ids);
 	await history.refresh('1h', ids.concat('disks.used_bytes:/'));
-	await history.refresh('15min', ids);
+	await history.refresh('10min', ids);
 	assert.equal(source.asked.length, 4);
 	history.expire();
-	await history.refresh('15min', ids);
+	await history.refresh('10min', ids);
 	assert.equal(source.asked.length, 5);
 });
 

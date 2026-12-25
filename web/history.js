@@ -1,7 +1,7 @@
 // The history of each period, asked for as often as it can change and no more.
 import { historyUrls } from './series.js';
 
-const REFRESH_S = { '15min': 10, '1h': 60, '24h': 300, '7d': 300 };
+const REFRESH_S = { '10min': 10, '1h': 60, '24h': 300, '7d': 300 };
 const RETRY_S = 10;
 
 const emptyEntry = () => ({ state: 'loading', series: new Map(), step: 0, nextAt: 0, ids: '', busy: false });
