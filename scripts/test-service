@@ -157,6 +157,15 @@ answers() {
 	x "curl -gsf http://$1/api/v1/status >/dev/null; sleep 2; curl -gsf http://$1/api/v1/status" >"$2"
 }
 
+# The sandbox makes mounts of its own, which only the agent sees.
+same_block_devices() {
+	local path=api/v1/block-devices
+	x "curl -gsf http://$tailnet4:8470/$path >/tmp/inside && curl -gsf http://127.0.0.1:8471/$path >/tmp/outside &&
+		grep -q '\"kind\":\"disk\"' /tmp/inside && cmp /tmp/inside /tmp/outside" &&
+		pass 'the block devices are the same inside and outside the sandbox' ||
+		fail 'the sandbox changes the block devices'
+}
+
 compare() {
 	start_outside
 	sleep 12
@@ -167,6 +176,7 @@ compare() {
 	else
 		fail 'the sandbox changes a figure'
 	fi
+	same_block_devices
 	x 'pkill -f "[o]utside.toml" || kill $(pidof -s edgegauge)' || true
 }
 

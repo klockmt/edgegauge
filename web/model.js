@@ -2,6 +2,8 @@
 import { ageLine, healthOf, STALE_AFTER_S } from './health.js';
 import { problemViews } from './problems.js';
 
+const NOT_ASKED = { state: 'loading', devices: null };
+
 /**
  * The age since an answer, on whichever clock moved more: one stops while a phone sleeps, the
  * other can be set back.
@@ -18,9 +20,9 @@ export const pageTitle = (status) => (status?.machine.name ? `${status.machine.n
 /**
  * `state` is `{ status, answeredAt, failed, period }`, `say` is `{ words, format }`, `plotWidths` the
  * width in px of each chart drawn before, by its section's id. The views put in `charts`, by the same
- * id, what each chart was drawn from.
+ * id, what each chart was drawn from. `partitions` is what `createPartitions` holds.
  */
-export function modelOf(state, say, now, history, plotWidths = new Map()) {
+export function modelOf(state, say, now, history, plotWidths = new Map(), partitions = NOT_ASKED) {
 	const ageS = ageSeconds(state.answeredAt, now);
 	const facts = { status: state.status, failed: state.failed, ageS };
 	return {
@@ -30,6 +32,7 @@ export function modelOf(state, say, now, history, plotWidths = new Map()) {
 		history,
 		plotWidths,
 		charts: new Map(),
+		partitions,
 		old: Boolean(state.status) && ageS >= STALE_AFTER_S,
 		health: healthOf(facts, say),
 		ageText: ageLine(facts, say),

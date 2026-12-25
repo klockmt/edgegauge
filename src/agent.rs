@@ -3,7 +3,7 @@
 //! The reader (`collect`), the judge (`state`), the history and the plugins are used only through
 //! the functions documented in their modules, so filling those in needs no change here.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -12,9 +12,10 @@ use tokio::sync::{Mutex, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 use tokio::time::MissedTickBehavior;
 
 use crate::api::{
-    Capabilities, HistoryAnswer, HistoryInfo, Plugin, SAMPLE_INTERVAL_S, State, Status, Time,
+    BlockDevices, Capabilities, HistoryAnswer, HistoryInfo, Plugin, SAMPLE_INTERVAL_S, State,
+    Status, Time,
 };
-use crate::collect::{Collector, Reading};
+use crate::collect::{Collector, Reading, blocks};
 use crate::config::Config;
 use crate::history::{History, Sample};
 use crate::log;
@@ -68,6 +69,10 @@ pub struct Agent {
     /// One history question is answered at a time: each weighs memory, and the sample waits for
     /// `kept` behind it.
     questions: Arc<Semaphore>,
+    root: PathBuf,
+    /// The last list of block devices and when it was read: it hardly changes, and a phone has
+    /// more than a hundred.
+    blocks: Mutex<Option<(Instant, BlockDevices)>>,
 }
 
 /// What goes to the disk and comes back, apart from [`Core`] so that a status request never waits
@@ -122,6 +127,8 @@ impl Agent {
             core: Mutex::new(core),
             kept: Arc::new(Mutex::new(kept)),
             questions: Arc::new(Semaphore::new(1)),
+            root: root.to_owned(),
+            blocks: Mutex::new(None),
         };
         (Arc::new(agent), sampler)
     }
@@ -178,6 +185,18 @@ impl Agent {
         // files are still being read for this one.
         let answering = tokio::spawn(answer_history(kept, turn, query, now));
         answering.await.ok()?
+    }
+
+    async fn block_devices_at(&self, now: Instant) -> BlockDevices {
+        let mut blocks = self.blocks.lock().await;
+        if let Some((at, answer)) = &*blocks
+            && now.duration_since(*at) < SAMPLE_INTERVAL
+        {
+            return answer.clone();
+        }
+        let answer = BlockDevices::new(blocks::read(&self.root));
+        *blocks = Some((now, answer.clone()));
+        answer
     }
 
     /// Writes what the history still holds in memory. Called before stopping.
@@ -326,6 +345,10 @@ impl Source for Agent {
             .as_ref()
             .is_some_and(|r| r.containers.is_some());
         Capabilities::new(core.series.clone(), core.history_info.clone(), containers)
+    }
+
+    async fn block_devices(&self) -> BlockDevices {
+        self.block_devices_at(Instant::now()).await
     }
 }
 

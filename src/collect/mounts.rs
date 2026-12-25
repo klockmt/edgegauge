@@ -15,8 +15,20 @@ pub struct Mounted {
     pub points: Vec<String>,
 }
 
+/// A filesystem and one place it is mounted at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mount {
+    /// As in [`Mounted`].
+    pub number: String,
+    pub source: String,
+    pub point: String,
+}
+
 struct Line<'a> {
     number: &'a str,
+    /// What of the filesystem is mounted: all of it, a btrfs subvolume, or a directory of it.
+    top: &'a str,
+    subvolume: Option<&'a str>,
     point: String,
     source: &'a str,
     read_only: bool,
@@ -27,12 +39,17 @@ impl<'a> Line<'a> {
         let (mount, filesystem) = line.split_once(" - ")?;
         let mut mount = mount.split(' ');
         let number = mount.nth(2)?;
-        let point = unescaped(mount.nth(1)?);
+        let top = mount.next()?;
+        let point = unescaped(mount.next()?);
         let mut filesystem = filesystem.split(' ').skip(1);
         let source = filesystem.next()?;
-        let read_only = filesystem.next()?.split(',').any(|option| option == "ro");
+        let mut options = filesystem.next()?.split(',');
+        let read_only = options.clone().any(|option| option == "ro");
+        let subvolume = options.find_map(|option| option.strip_prefix("subvol="));
         Some(Line {
             number,
+            top,
+            subvolume,
             point,
             source,
             read_only,
@@ -55,6 +72,21 @@ pub fn block_devices(mountinfo: &str) -> Vec<Mounted> {
         device.points.push(line.point);
     }
     sorted(devices.into_values().collect())
+}
+
+/// The mounts of whole filesystems and subvolumes, the shortest path first. A directory mounted
+/// somewhere else is left out: the agent's own sandbox makes such mounts, which only it sees.
+pub fn whole(mountinfo: &str) -> Vec<Mount> {
+    let is_whole = |l: &Line| l.top == l.subvolume.unwrap_or("/");
+    let real = visible(mountinfo).filter(|l| l.source.starts_with("/dev/") && is_whole(l));
+    let mount = |l: Line| Mount {
+        number: l.number.to_owned(),
+        source: l.source.to_owned(),
+        point: l.point,
+    };
+    let mut mounts: Vec<Mount> = real.map(mount).collect();
+    mounts.sort_by(|a, b| (a.point.len(), &a.point).cmp(&(b.point.len(), &b.point)));
+    mounts
 }
 
 /// The last mount of each point, which hides the others.
@@ -112,6 +144,12 @@ mod tests {
         let points: Vec<&[String]> = devices.iter().map(|d| d.points.as_slice()).collect();
         let wanted: [&[&str]; 3] = [&["/", "/home"], &["/boot", "/var/lib/a b"], &["/usr"]];
         assert_eq!(points, wanted);
+    }
+
+    #[test]
+    fn leaves_out_a_directory_mounted_elsewhere() {
+        let points: Vec<String> = whole(MOUNTS).into_iter().map(|m| m.point).collect();
+        assert_eq!(points, ["/", "/usr", "/boot", "/home"]);
     }
 
     #[test]

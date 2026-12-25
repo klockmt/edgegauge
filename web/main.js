@@ -5,6 +5,7 @@ import { createFormat } from './format.js';
 import { createHistory, createHold } from './history.js';
 import { modelOf, pageTitle } from './model.js';
 import { createMotion } from './motion.js';
+import { createPartitions } from './partitions.js';
 import { createSession } from './session.js';
 import { detailView } from './view.js';
 import { titleView } from './view-top.js';
@@ -33,10 +34,9 @@ let say = null;
 
 const clock = () => ({ mono: performance.now(), wall: Date.now() });
 
-const history = createHistory({
-	fetchJson: (url) => fetchJson(url, AbortSignal.timeout(HISTORY_TIMEOUT_MS)),
-	now: () => Date.now(),
-});
+const patient = { fetchJson: (url) => fetchJson(url, AbortSignal.timeout(HISTORY_TIMEOUT_MS)), now: () => Date.now() };
+const history = createHistory(patient);
+const partitions = createPartitions(patient);
 
 const hold = createHold();
 let plotWidths = new Map();
@@ -51,7 +51,7 @@ function measurePlots() {
 
 function render(state) {
 	const { period, entry } = hold(state.period, history.get(state.period));
-	const draw = () => modelOf({ ...state, period }, say, clock(), entry, plotWidths);
+	const draw = () => modelOf({ ...state, period }, say, clock(), entry, plotWidths, partitions.held);
 	let model = draw();
 	patch(title, titleView(model));
 	patch(main, detailView(model));
@@ -62,6 +62,7 @@ function render(state) {
 	main.classList.toggle('stale', model.old);
 	document.title = pageTitle(state.status);
 	motion.drawn(period, entry, model.charts);
+	if (main.querySelector('#sec-partitions[open]')) partitions.refresh()?.then(() => session.show());
 }
 
 const session = createSession({
@@ -120,7 +121,14 @@ periodBox.addEventListener('change', (event) => {
 	session.choose(event.target.value);
 });
 // A fold opened to show a problem opens at once; from then on it moves like the others.
-main.addEventListener('toggle', (event) => event.target.removeAttribute('data-at-once'), true);
+main.addEventListener(
+	'toggle',
+	(event) => {
+		event.target.removeAttribute('data-at-once');
+		if (event.target.id === 'sec-partitions') session.show();
+	},
+	true,
+);
 main.addEventListener('click', (event) => {
 	const button = event.target.closest('[data-goto]');
 	if (button) reveal(document, button.dataset.goto);

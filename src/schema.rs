@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::Value;
 
-use crate::api::{Capabilities, HistoryAnswer, Status};
+use crate::api::{BlockDevices, Capabilities, HistoryAnswer, Status};
 use crate::plugin_format::Report;
 
 /// What the agent sends: every field is always there.
@@ -30,8 +30,9 @@ fn accepted<T: JsonSchema>() -> Value {
 }
 
 /// Every schema under its file name without `.json`.
-pub fn documents() -> [(&'static str, Value); 4] {
+pub fn documents() -> [(&'static str, Value); 5] {
     [
+        ("block-devices", sent::<BlockDevices>()),
         ("capabilities", sent::<Capabilities>()),
         ("history", sent::<HistoryAnswer>()),
         ("plugin", accepted::<Report>()),

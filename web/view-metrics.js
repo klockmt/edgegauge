@@ -2,7 +2,7 @@
 import { h } from './dom.js';
 import { isNumber } from './format.js';
 import { splitSensors } from './sensors.js';
-import { diskSeries } from './series.js';
+import { diskSeries, shownDisks } from './series.js';
 import { chartView } from './view-chart.js';
 import { icon, levelTag, pairs, sectionLevel } from './view-parts.js';
 
@@ -168,7 +168,7 @@ export function disksView(model) {
 		const level = sectionLevel(model, 'disks');
 		return [metric(model, { id: 'sec-disk-0', title: words.t('disk'), figure: null, level }, h('p', null, text))];
 	}
-	return disks.map((disk, at) => {
+	return shownDisks(model.status).map(({ disk, at }) => {
 		const id = `sec-disk-${at}`;
 		const level = sectionLevel(model, 'disks', (p) => p.subject === disk.mount);
 		const title = words.t('diskNamed', { mount: disk.mount });

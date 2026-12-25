@@ -323,3 +323,18 @@ async fn keeps_the_turn_until_the_files_are_read_though_the_client_left() {
     let next = timeout(Duration::from_secs(5), agent.questions.acquire()).await;
     assert!(next.unwrap().is_ok(), "and the turn comes back");
 }
+
+#[tokio::test]
+async fn reads_the_block_devices_again_only_after_a_while() {
+    let dir = TempDir::new("agent");
+    let (agent, _) = agent(&dir, "");
+    let start = Instant::now();
+    let first = agent.block_devices_at(start).await;
+    let class = agent.root.join("sys/class/block/sda");
+    std::fs::create_dir_all(&class).unwrap();
+    std::fs::write(class.join("size"), "8\n").unwrap();
+    std::fs::write(class.join("dev"), "8:0\n").unwrap();
+    assert_eq!(agent.block_devices_at(start).await, first);
+    let later = agent.block_devices_at(start + SAMPLE_INTERVAL).await;
+    assert_eq!(later.devices.unwrap()[0].name, "sda");
+}

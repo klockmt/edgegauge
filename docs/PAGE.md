@@ -19,6 +19,8 @@ It shows the health of a few small servers to one person, who opens it mostly on
 1. Is everything all right? If not, what is wrong, on which machine, since when.
 2. CPU, memory, disk, network and temperature of the machine, with a chart where history exists. The
    cores and their frequencies, opened on demand, come right after the CPU.
+   Of the disks only `/` has a block, and another one while it asks for attention; every disk and partition, as `lsblk`
+   lists them, opens on demand below it.
 3. Details, opened on demand: processes, containers (only where there are any), the machine's
    plugin, system.
 
@@ -31,13 +33,13 @@ It shows the health of a few small servers to one person, who opens it mostly on
   44 px. Text contrast of WCAG AA. Everything reachable by keyboard in the order it is seen, visible focus, real buttons
   and headings, `prefers-reduced-motion` respected.
 - No request leaves the page: no CDN, no web font service. The bundled font is OFL, with its licence beside it.
-- The font is JetBrains Mono, the one of the owner's terminal, in regular and bold. Only its Latin part and four arrows
-  are bundled, 17 KB each. To cut it again, once per weight:
+- The font is JetBrains Mono, the one of the owner's terminal, in regular and bold. Only its Latin part, four arrows
+  and the lines of a tree are bundled, 17 KB each. To cut it again, once per weight:
 
   ```sh
   uvx --from 'fonttools[woff]' pyftsubset JetBrainsMonoNerdFontMono-Regular.ttf --flavor=woff2 \
     --layout-features=kern,mark,ccmp --output-file=web/jetbrains-mono-regular.woff2 \
-    --unicodes=U+0020-007E,U+00A0-017F,U+2010-2015,U+2018-201F,U+2022,U+2026,U+2032,U+2033,U+20AC,U+2190-2193,U+2212,U+2260,U+2264,U+2265
+    --unicodes=U+0020-007E,U+00A0-017F,U+2010-2015,U+2018-201F,U+2022,U+2026,U+2032,U+2033,U+20AC,U+2190-2193,U+2212,U+2260,U+2264,U+2265,U+2500,U+2502,U+2514,U+251C
   ```
 
 - A pixel by the age of the figures: green while answers come, red after 5 s without one, grey while connecting. The

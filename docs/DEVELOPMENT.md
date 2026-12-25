@@ -81,7 +81,8 @@ The four lots change only their own files. Each contract is written at the top o
 ```
 Collector::read ─┐                      ┌─ GET /api/v1/status
 Plugins::collect ┼─> Agent (agent.rs) ──┼─ GET /api/v1/history
-History <────────┘   Judge, sums        └─ GET /api/v1/capabilities      (server::Source)
+History <────────┘   Judge, sums        ├─ GET /api/v1/capabilities      (server::Source)
+collect::blocks ────(when asked)────────┴─ GET /api/v1/block-devices
 ```
 
 Every 10 s the sampler reads the machine and the plugins. The agent records the figures under their

@@ -21,11 +21,23 @@ const askable = (subject) => {
 export const diskSeries = (mount) => ['read', 'write'].map((way) => `disks.${way}_bytes_per_s:${mount}`);
 
 /**
+ * The disks with a block of their own, each with its place in the list: the one of the system, and
+ * any other only while it asks for attention.
+ * @example shownDisks({ disks: [{ mount: '/' }, { mount: '/boot' }], problems: [] }).length // 1
+ */
+export function shownDisks(status) {
+	const disks = (status.disks ?? []).map((disk, at) => ({ disk, at }));
+	const main = disks.find(({ disk }) => disk.mount === '/') ?? disks[0];
+	const asks = (mount) => (status.problems ?? []).some((p) => p.section === 'disks' && p.subject === mount);
+	return disks.filter((d) => d === main || asks(d.disk.mount));
+}
+
+/**
  * The series of the charts this machine has.
  * @example wantedSeries({ disks: [{ mount: '/' }] }).at(-1) // 'disks.write_bytes_per_s:/'
  */
 export function wantedSeries(status) {
-	const mounts = (status.disks ?? []).map((d) => d.mount).filter(askable);
+	const mounts = shownDisks(status).map(({ disk }) => disk.mount).filter(askable);
 	return FIXED.concat(mounts.flatMap(diskSeries));
 }
 

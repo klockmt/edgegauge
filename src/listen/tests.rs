@@ -5,7 +5,7 @@ use tokio::net::{TcpSocket, TcpStream};
 use tokio::time::{Instant, sleep};
 
 use super::*;
-use crate::api::{Capabilities, HistoryAnswer, Status};
+use crate::api::{BlockDevices, Capabilities, HistoryAnswer, Status};
 use crate::query::HistoryQuery;
 
 struct FakeSource;
@@ -21,6 +21,10 @@ impl Source for FakeSource {
 
     async fn capabilities(&self) -> Capabilities {
         Capabilities::new(Vec::new(), None, false)
+    }
+
+    async fn block_devices(&self) -> BlockDevices {
+        BlockDevices::new(None)
     }
 }
 

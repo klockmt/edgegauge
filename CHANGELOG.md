@@ -79,6 +79,8 @@ All notable changes to this project are written here, in the form of
 - The charts have marks to read them by: 20, 40, 60 and 80 for percent and °C, 0 for the network.
 - The page no longer shows the CPU's load averages; the API still gives them.
 - The cores come right after the CPU on the page.
+- Of the disks the page shows `/`, and another one only while it asks for attention. All disks and
+  partitions, as `lsblk` lists them, open below it; `GET /api/v1/block-devices` gives them.
 - On a phone the blocks keep a margin from the sides of the screen.
 - A pixel by the age of the figures is green while the page gets answers and red when they stop.
 - The shortest period of the history and its charts is 10 minutes, no longer 15 (`period=10min`).
