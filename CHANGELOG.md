@@ -16,3 +16,4 @@ All notable changes to this project are written here, in the form of
 - The figures of a sample under their series ids.
 - Daily sums of plugin figures: energy and time above a limit, per local day.
 - JSON Schemas of the API and the plugin format in `schema/`, written by `edgegauge schema`.
+- The server: the API and the embedded page, `GET` and `HEAD` only, for the machine's own names.
