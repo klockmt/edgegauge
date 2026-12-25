@@ -50,17 +50,29 @@ fn device(root: &Path, number: u32) -> Vec<Temperature> {
     let chip = files::line(root, &format!("{dir}/name"));
     let chip = chip.unwrap_or_else(|| format!("hwmon{number}"));
     let inputs = files::numbered(root, &dir, "temp", "_input");
+    let label = |n: &u32| files::line(root, &format!("{dir}/temp{n}_label"));
+    let labels: Vec<Option<String>> = inputs.iter().map(label).collect();
     let alone = inputs.len() == 1;
-    let input = |n| {
-        let label = files::line(root, &format!("{dir}/temp{n}_label"));
+    let input = |(n, label): (&u32, &Option<String>)| {
         let name = match label {
             Some(label) => format!("{chip} {label}"),
             None if alone => chip.clone(),
             None => format!("{chip} temp{n}"),
         };
-        sensor(name, celsius(root, &format!("{dir}/temp{n}_input")))
+        let mut found = sensor(name, celsius(root, &format!("{dir}/temp{n}_input")));
+        if label.as_deref().is_some_and(|l| is_extra(l, &labels)) {
+            found.kind = SensorKind::Other;
+        }
+        found
     };
-    inputs.into_iter().map(input).collect()
+    inputs.iter().zip(&labels).map(input).collect()
+}
+
+/// A sensor that does not speak for its chip, and so must not stand for its kind. An NVMe drive
+/// holds its limits against `Composite`; a numbered sensor of it may run 30 °C hotter.
+fn is_extra(label: &str, chip: &[Option<String>]) -> bool {
+    let has = |wanted: &str| chip.iter().flatten().any(|l| l == wanted);
+    has("Composite") && label != "Composite"
 }
 
 fn repeats_a_zone(root: &Path, dir: &str) -> bool {
@@ -194,6 +206,44 @@ mod tests {
         ];
         assert_eq!(shown(&sensors), wanted);
         assert_eq!(of_cpu(&sensors), Some(52.0));
+    }
+
+    fn labelled(tree: &Tree, number: u32, name: &str, sensors: &[(&str, &str)]) {
+        let dir = format!("{HWMON}/hwmon{number}");
+        tree.file(&format!("{dir}/name"), name);
+        for (input, (label, temp)) in (1..).zip(sensors) {
+            tree.file(&format!("{dir}/temp{input}_input"), temp)
+                .file(&format!("{dir}/temp{input}_label"), label);
+        }
+    }
+
+    fn kinds(tree: &Tree) -> Vec<(String, SensorKind)> {
+        let sensors = read(tree.root()).expect("sensors").into_iter();
+        sensors.map(|s| (s.name, s.kind)).collect()
+    }
+
+    fn named(wanted: &[(&str, SensorKind)]) -> Vec<(String, SensorKind)> {
+        let owned = |(name, kind): &(&str, SensorKind)| (name.to_string(), *kind);
+        wanted.iter().map(owned).collect()
+    }
+
+    #[test]
+    fn lets_only_the_composite_sensor_speak_for_an_nvme_drive() {
+        let tree = Tree::new();
+        let drive = [
+            ("Composite", "66000"),
+            ("Sensor 1", "94000"),
+            ("Sensor 2", "66000"),
+        ];
+        labelled(&tree, 0, "nvme", &drive);
+        chip(&tree, 1, "drivetemp", &[(1, "31000")]);
+        let wanted = [
+            ("nvme Composite", SensorKind::Storage),
+            ("nvme Sensor 1", SensorKind::Other),
+            ("nvme Sensor 2", SensorKind::Other),
+            ("drivetemp", SensorKind::Storage),
+        ];
+        assert_eq!(kinds(&tree), named(&wanted));
     }
 
     #[test]
