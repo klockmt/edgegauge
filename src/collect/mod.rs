@@ -15,6 +15,7 @@ mod machine;
 mod memory;
 mod mounts;
 mod network;
+mod processes;
 mod rates;
 mod temperatures;
 #[cfg(test)]
@@ -27,6 +28,7 @@ use cpu::CpuSampler;
 use disks::DiskReader;
 use filesystems::{Filesystems, Statvfs};
 use network::NetworkReader;
+use processes::ProcessReader;
 use rates::{Monotonic, Stopwatch};
 
 /// What one reading of the machine holds: the parts of `api::Status` that come from the system.
@@ -53,6 +55,7 @@ pub struct Collector {
     cpu: CpuSampler,
     disks: DiskReader,
     network: NetworkReader,
+    processes: ProcessReader,
 }
 
 impl Collector {
@@ -67,6 +70,7 @@ impl Collector {
             cpu: CpuSampler::default(),
             disks: DiskReader::default(),
             network: NetworkReader::default(),
+            processes: ProcessReader::new(rustix::param::page_size() as u64),
         }
     }
 
@@ -78,7 +82,8 @@ impl Collector {
     pub async fn read(&mut self) -> Reading {
         let now = self.stopwatch.now();
         let temperatures = temperatures::read(&self.root);
-        let mut cpu = self.cpu.read(&self.root);
+        let sample = self.cpu.read(&self.root);
+        let mut cpu = sample.cpu;
         cpu.temperature_c = temperatures.as_deref().and_then(temperatures::of_cpu);
         Reading {
             machine: machine::read(&self.root),
@@ -87,6 +92,7 @@ impl Collector {
             disks: self.disks.read(&self.root, &*self.filesystems, now),
             network: self.network.read(&self.root, now),
             temperatures,
+            processes: self.processes.read(&self.root, sample.window_ticks),
             ..Reading::default()
         }
     }

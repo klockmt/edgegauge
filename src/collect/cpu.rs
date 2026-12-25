@@ -65,14 +65,22 @@ impl Stat {
     }
 }
 
+#[derive(Debug)]
+pub struct CpuSample {
+    /// Without the temperature, which comes from the sensors.
+    pub cpu: Cpu,
+    /// Ticks all cores together went through since the previous call: a process's share of them
+    /// is its share of the machine.
+    pub window_ticks: Option<u64>,
+}
+
 #[derive(Debug, Default)]
 pub struct CpuSampler {
     previous: Stat,
 }
 
 impl CpuSampler {
-    /// Without the temperature, which comes from the sensors.
-    pub fn read(&mut self, root: &Path) -> Cpu {
+    pub fn read(&mut self, root: &Path) -> CpuSample {
         let now = files::text(root, "proc/stat").map(|text| Stat::parse(&text));
         let now = now.unwrap_or_default();
         let before = std::mem::replace(&mut self.previous, now);
@@ -80,7 +88,9 @@ impl CpuSampler {
         let mut cpu = load(root);
         cpu.usage_pct = now.all.zip(before.all).and_then(|(n, b)| n.busy_pct(b));
         cpu.cores = (!now.cores.is_empty()).then(|| cores(root, now, &before));
-        cpu
+        let total = now.all.zip(before.all);
+        let window_ticks = total.and_then(|(n, b)| n.total.checked_sub(b.total));
+        CpuSample { cpu, window_ticks }
     }
 }
 
@@ -141,6 +151,8 @@ mod tests {
             .file("proc/loadavg", "0.50 0.40 0.30 1/2 3\n");
         let mut sampler = CpuSampler::default();
         let first = sampler.read(tree.root());
+        assert_eq!(first.window_ticks, None);
+        let first = first.cpu;
         assert_eq!(first.usage_pct, None);
         assert_eq!(first.load_5m, Some(0.4));
         let cores = first.cores.expect("the cores");
@@ -157,6 +169,8 @@ mod tests {
         sampler.read(tree.root());
         tree.file("proc/stat", SECOND);
         let second = sampler.read(tree.root());
+        assert_eq!(second.window_ticks, Some(1000));
+        let second = second.cpu;
         assert_eq!(second.usage_pct, Some(40.0));
         let cores = second.cores.expect("the cores");
         assert_eq!(cores[0].usage_pct, Some(100.0));
@@ -174,7 +188,7 @@ mod tests {
             )
             .link(&format!("{cpu}/cpu0/cpufreq"), "../cpufreq/policy0")
             .link(&format!("{cpu}/cpu2/cpufreq"), "../cpufreq/policy0");
-        let cores = CpuSampler::default().read(tree.root()).cores;
+        let cores = CpuSampler::default().read(tree.root()).cpu.cores;
         let speeds: Vec<Option<f64>> = cores.iter().flatten().map(|c| c.frequency_mhz).collect();
         assert_eq!(speeds, [Some(1209.6), Some(1209.6)]);
     }
@@ -183,7 +197,7 @@ mod tests {
     fn reads_nothing_it_cannot_parse() {
         let tree = Tree::new();
         tree.file("proc/stat", "cpu  1 2\ncpuX 1 2 3 4 5\n");
-        let cpu = CpuSampler::default().read(tree.root());
-        assert_eq!(cpu, Cpu::default());
+        let sample = CpuSampler::default().read(tree.root());
+        assert_eq!(sample.cpu, Cpu::default());
     }
 }
