@@ -59,7 +59,8 @@ History <────────┘   Judge, sums        └─ GET /api/v1/cap
 ```
 
 Every 10 s the sampler reads the machine and the plugins. The agent records the figures under their
-series ids, computes the plugins' daily sums from the history and judges the result. A status request
+series ids, keeps up the plugins' daily sums and judges the result. A sum is read from the history
+once a day and then follows the samples (`sums.rs`). A status request
 reads the machine again, at most about once a second, and judges that reading too; plugin figures
 are those of the latest sample. The server only knows `server::Source`, which the agent, the demo
 and the tests' fake implement.

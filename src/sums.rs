@@ -1,21 +1,47 @@
-//! The daily sums a plugin declares (`plugin_format::Sum`), computed from the history.
+//! The daily sums a plugin declares (`plugin_format::Sum`).
 //!
 //! Only measured time counts: a sample stands for the time until the next one, and across a gap
 //! for one sample interval. So a day with holes adds up to less, never to a guess. A day without
 //! any sample has no sum (`null`).
+//!
+//! Reading a whole day every 10 s is too much for a phone, so each sum is read from the history
+//! once and then follows the samples. It is read again on a new local day, when the plugin declares
+//! it differently, and when the samples do not simply move forward: the clock was set back, or a
+//! sample could not be recorded.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::io;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::api::{Item, SAMPLE_INTERVAL_S, State, Unit, Value};
-use crate::history::History;
+use crate::history::{History, Sample};
 use crate::plugin_format::Sum;
 use crate::series::SeriesId;
 
 /// Samples further apart than this have a gap between them: one and a half intervals.
 const LONGEST_STEP_S: i64 = SAMPLE_INTERVAL_S as i64 * 3 / 2;
+/// How far past local midnight a sum reads: once the clock is set back, samples lie ahead of now.
+const LOOK_AHEAD_S: i64 = 2 * 86_400;
 
-type Samples = [(i64, f64)];
+/// Where a day's samples are read from: the history, or a fake in tests.
+pub trait Recorded {
+    /// As [`History::raw`].
+    fn raw(
+        &self,
+        id: &SeriesId,
+        from_unix_s: i64,
+        to_unix_s: i64,
+    ) -> impl Future<Output = io::Result<Vec<(i64, f64)>>> + Send;
+}
+
+impl Recorded for History {
+    async fn raw(&self, id: &SeriesId, from: i64, to: i64) -> io::Result<Vec<(i64, f64)>> {
+        History::raw(self, id, from, to).await
+    }
+}
 
 /// The first second of the local day that `unix_s` is in.
 pub fn local_day_start(unix_s: i64, zone: &TimeZone) -> Option<i64> {
@@ -25,148 +51,198 @@ pub fn local_day_start(unix_s: i64, zone: &TimeZone) -> Option<i64> {
     Some(now.start_of_day().ok()?.timestamp().as_second())
 }
 
-/// Each sample with the seconds it stands for.
-fn weighted(samples: &Samples) -> impl Iterator<Item = (i64, f64, f64)> {
-    samples.iter().enumerate().map(|(i, &(time, value))| {
-        let step = samples.get(i + 1).map(|next| next.0 - time);
-        let counted = step.filter(|s| (0..=LONGEST_STEP_S).contains(s));
-        let seconds = counted.unwrap_or(i64::from(SAMPLE_INTERVAL_S));
-        (time, value, seconds as f64)
-    })
+/// The seconds a sample stands for when the next one comes `step_s` later.
+fn seconds(step_s: i64) -> f64 {
+    let counted = (0..=LONGEST_STEP_S).contains(&step_s);
+    let interval = i64::from(SAMPLE_INTERVAL_S);
+    (if counted { step_s } else { interval }) as f64
 }
 
-/// The integral of a power in watts, in watt-hours.
-pub fn energy_wh(power: &Samples) -> Option<f64> {
-    let joules: f64 = weighted(power).map(|(_, watts, s)| watts * s).sum();
-    (!power.is_empty()).then_some(joules / 3600.0)
+fn plus(total: Option<f64>, rate: Option<f64>, seconds: f64) -> Option<f64> {
+    let added = rate.map(|rate| total.unwrap_or(0.0) + rate * seconds);
+    added.or(total)
 }
 
-/// The seconds during which `item` was above `limit`, comparing the samples of the same moment.
-pub fn time_above_s(item: &Samples, limit: &Samples) -> Option<f64> {
-    let limit_at = |time| {
-        let found = limit.binary_search_by_key(&time, |sample| sample.0).ok()?;
-        Some(limit[found].1)
-    };
-    let both: Vec<_> = weighted(item)
-        .filter_map(|(time, value, s)| Some((value > limit_at(time)?, s)))
-        .collect();
-    let above = both
-        .iter()
-        .filter(|(above, _)| *above)
-        .map(|(_, s)| s)
-        .sum();
-    (!both.is_empty()).then_some(above)
+/// A rate integrated over the samples so far. The newest one stands for one interval until the
+/// next one says how long it lasted.
+#[derive(Debug, Default)]
+struct Integral {
+    /// Of every sample but the newest; `None` while none of them had a rate.
+    closed: Option<f64>,
+    newest: Option<(i64, Option<f64>)>,
 }
 
-/// Reads the series a sum names and adds them up.
-async fn total(history: &History, plugin: &str, sum: &Sum, day: (i64, i64)) -> Option<f64> {
-    let samples = async |item: &String| {
-        let id = SeriesId::Plugin {
+impl Integral {
+    fn push(&mut self, time: i64, rate: Option<f64>) {
+        if let Some((before, rate)) = self.newest.replace((time, rate)) {
+            self.closed = plus(self.closed, rate, seconds(time - before));
+        }
+    }
+
+    fn total(&self) -> Option<f64> {
+        let rate = self.newest.and_then(|(_, rate)| rate);
+        plus(self.closed, rate, f64::from(SAMPLE_INTERVAL_S))
+    }
+}
+
+/// The series one sum reads.
+#[derive(Debug, PartialEq)]
+struct Reads {
+    value: SeriesId,
+    limit: Option<SeriesId>,
+}
+
+impl Reads {
+    fn of(plugin: &str, sum: &Sum) -> Reads {
+        let series = |item: &String| SeriesId::Plugin {
             plugin: plugin.to_owned(),
             item: item.clone(),
         };
-        history.raw(&id, day.0, day.1).await.ok()
-    };
-    match sum {
-        Sum::DailyEnergy { power, .. } => energy_wh(&samples(power).await?),
-        Sum::DailyTimeAbove { item, limit, .. } => {
-            time_above_s(&samples(item).await?, &samples(limit).await?)
+        let (value, limit) = match sum {
+            Sum::DailyEnergy { power, .. } => (power, None),
+            Sum::DailyTimeAbove { item, limit, .. } => (item, Some(limit)),
+        };
+        Reads {
+            value: series(value),
+            limit: limit.map(series),
+        }
+    }
+
+    /// What a sample adds per second: its watts for energy; 1 or 0 for the time above a limit, and
+    /// nothing at a moment without the limit.
+    fn rate(&self, value: f64, limit: Option<f64>) -> Option<f64> {
+        match self.limit {
+            None => Some(value),
+            Some(_) => limit.map(|limit| f64::from(u8::from(value > limit))),
         }
     }
 }
 
-/// One sum as an item of its plugin. `day` is `[start of the local day, now)`; it is `None` while
-/// the clock is not synchronised, and then the value is `null`.
-pub async fn item(
-    history: Option<&History>,
-    plugin: &str,
-    sum: &Sum,
-    day: Option<(i64, i64)>,
-) -> Item {
-    let number = match (history, day) {
-        (Some(history), Some(day)) => total(history, plugin, sum, day).await,
-        _ => None,
-    };
-    let unit = match sum {
-        Sum::DailyEnergy { .. } => Unit::Wh,
-        Sum::DailyTimeAbove { .. } => Unit::S,
-    };
-    Item {
-        id: sum.id().to_owned(),
-        label: sum.label().clone(),
-        value: number.map(|number| Value::Number { number, unit }),
-        state: State::Ok,
+/// One sum of one local day.
+#[derive(Debug)]
+struct Total {
+    reads: Reads,
+    day_start: i64,
+    /// The time of the newest sample seen.
+    latest: i64,
+    /// `false` while the history holds samples later than the ones counted.
+    whole: bool,
+    integral: Integral,
+}
+
+impl Total {
+    /// Reads `day`, which is `[local midnight, now]` with the end excluded.
+    async fn load(history: &impl Recorded, reads: Reads, day: (i64, i64)) -> io::Result<Total> {
+        let (start, end) = day;
+        let values = history.raw(&reads.value, start, start + LOOK_AHEAD_S);
+        let values = values.await?;
+        let limits: HashMap<i64, f64> = match &reads.limit {
+            Some(id) => history.raw(id, start, end).await?.into_iter().collect(),
+            None => HashMap::new(),
+        };
+        let mut total = Total {
+            reads,
+            day_start: start,
+            latest: i64::MIN,
+            whole: true,
+            integral: Integral::default(),
+        };
+        for (time, value) in values {
+            total.latest = total.latest.max(time);
+            if time < end {
+                total.count(time, value, limits.get(&time).copied());
+            } else {
+                total.whole = false;
+            }
+        }
+        Ok(total)
+    }
+
+    fn count(&mut self, time: i64, value: f64, limit: Option<f64>) {
+        self.integral.push(time, self.reads.rate(value, limit));
+    }
+
+    /// Takes in a new sample; `false` when the total cannot be carried on and must be read again.
+    fn follow(&mut self, sample: &Sample) -> bool {
+        if !self.whole || sample.unix_s <= self.latest {
+            return false;
+        }
+        self.latest = sample.unix_s;
+        let find = |wanted: &SeriesId| {
+            let found = sample.values.iter().find(|(id, _)| id == wanted);
+            found.map(|&(_, value)| value)
+        };
+        if let Some(value) = find(&self.reads.value) {
+            let limit = self.reads.limit.as_ref().and_then(find);
+            self.count(sample.unix_s, value, limit);
+        }
+        true
+    }
+}
+
+/// The running totals of the day, by plugin and sum id.
+#[derive(Debug, Default)]
+pub struct Totals(HashMap<(String, String), Total>);
+
+impl Totals {
+    /// Takes in a sample after the history was asked to keep it; `recorded` is `false` when that
+    /// failed. Call it before asking for the items of this sample.
+    pub fn follow(&mut self, sample: &Sample, recorded: bool) {
+        // An unsynchronised sample never reaches the history, so it is part of no day.
+        if sample.clock_synchronised != Some(true) {
+            return;
+        }
+        if !recorded {
+            self.0.clear();
+            return;
+        }
+        self.0.retain(|_, total| total.follow(sample));
+    }
+
+    /// One sum as an item of its plugin. `day` is `[start of the local day, now]` with the end
+    /// excluded; it is `None` while the clock is not synchronised, and then the value is `null`.
+    pub async fn item(
+        &mut self,
+        history: Option<&impl Recorded>,
+        plugin: &str,
+        sum: &Sum,
+        day: Option<(i64, i64)>,
+    ) -> Item {
+        let total = match (history, day) {
+            (Some(history), Some(day)) => self.total(history, plugin, sum, day).await,
+            _ => None,
+        };
+        let (number, unit) = match sum {
+            Sum::DailyEnergy { .. } => (total.map(|joules| joules / 3600.0), Unit::Wh),
+            Sum::DailyTimeAbove { .. } => (total, Unit::S),
+        };
+        Item {
+            id: sum.id().to_owned(),
+            label: sum.label().clone(),
+            value: number.map(|number| Value::Number { number, unit }),
+            state: State::Ok,
+        }
+    }
+
+    /// The kept total, read from the history first when it is missing or out of date.
+    async fn total(
+        &mut self,
+        history: &impl Recorded,
+        plugin: &str,
+        sum: &Sum,
+        day: (i64, i64),
+    ) -> Option<f64> {
+        let reads = Reads::of(plugin, sum);
+        let key = (plugin.to_owned(), sum.id().to_owned());
+        let kept = self.0.get(&key);
+        if !kept.is_some_and(|total| total.day_start == day.0 && total.reads == reads) {
+            // A failed read is not kept, so that the next sample tries again.
+            let loaded = Total::load(history, reads, day).await.ok()?;
+            self.0.insert(key.clone(), loaded);
+        }
+        self.0.get(&key)?.integral.total()
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use jiff::tz;
-
-    use super::*;
-    use crate::api::Localized;
-    use crate::config::Config;
-
-    /// 2026-12-24 12:00:00 UTC.
-    const NOON_UTC: i64 = 1_798_113_600;
-
-    #[test]
-    fn starts_the_day_at_local_midnight() {
-        let zone = TimeZone::fixed(tz::offset(-3));
-        assert_eq!(local_day_start(NOON_UTC, &zone), Some(NOON_UTC - 9 * 3600));
-        assert_eq!(
-            local_day_start(NOON_UTC, &TimeZone::UTC),
-            Some(NOON_UTC - 12 * 3600)
-        );
-    }
-
-    #[test]
-    fn adds_up_power_into_watt_hours() {
-        let hour: Vec<_> = (0..360).map(|i| (i * 10, 2.0)).collect();
-        assert_eq!(energy_wh(&hour), Some(2.0));
-        assert_eq!(energy_wh(&[]), None);
-    }
-
-    #[test]
-    fn counts_only_the_measured_time() {
-        // Three samples: a jittery step, then a gap of an hour.
-        let samples = [(0, 360.0), (11, 360.0), (3611, 360.0)];
-        assert_eq!(
-            energy_wh(&samples),
-            Some((11.0 + 10.0 + 10.0) * 360.0 / 3600.0)
-        );
-    }
-
-    #[test]
-    fn times_an_item_above_its_limit() {
-        let charge = [(0, 79.0), (10, 81.0), (20, 82.0), (30, 80.0), (40, 90.0)];
-        let limit = [(0, 80.0), (10, 80.0), (20, 80.0), (30, 80.0)];
-        // Equal is not above, and a moment without a limit is not counted.
-        assert_eq!(time_above_s(&charge, &limit), Some(20.0));
-        assert_eq!(time_above_s(&charge[..1], &limit), Some(0.0));
-        assert_eq!(time_above_s(&charge, &[]), None);
-    }
-
-    #[tokio::test]
-    async fn makes_a_null_item_without_history_or_clock() {
-        let label = Localized {
-            en: "Energy".to_owned(),
-            pt_br: "Energia".to_owned(),
-        };
-        let sum = Sum::DailyEnergy {
-            id: "energy".to_owned(),
-            label: label.clone(),
-            power: "power".to_owned(),
-        };
-        let history = History::open(&Config::default().history).unwrap();
-        for (history, day) in [
-            (None, Some((0, 10))),
-            (Some(&history), None),
-            (Some(&history), Some((0, 10))),
-        ] {
-            let made = item(history, "phone", &sum, day).await;
-            assert_eq!((made.id.as_str(), made.value), ("energy", None));
-            assert_eq!(made.label, label);
-        }
-    }
-}
+mod tests;

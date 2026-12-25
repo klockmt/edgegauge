@@ -15,12 +15,13 @@ use crate::api::{Capabilities, HistoryAnswer, Plugin, SAMPLE_INTERVAL_S, State, 
 use crate::collect::{Collector, Reading};
 use crate::config::Config;
 use crate::history::{History, Sample};
+use crate::log;
 use crate::plugins::{Collected, Plugins};
 use crate::query::HistoryQuery;
 use crate::series::{self, SeriesId};
 use crate::server::Source;
 use crate::state::Judge;
-use crate::{log, sums};
+use crate::sums::{self, Totals};
 
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(SAMPLE_INTERVAL_S as u64);
 /// Requests closer together than this share one reading: the page asks every second.
@@ -71,6 +72,7 @@ struct Core {
     answer: Option<(Instant, Status)>,
     judge: Judge,
     history: Option<History>,
+    totals: Totals,
     /// The latest sample, its plugins with their sums, and the series it recorded.
     sampled: Option<Reading>,
     plugins: Vec<Plugin>,
@@ -95,19 +97,20 @@ impl Agent {
 
     /// Takes in one sample: records it, adds up the plugins' sums and judges it.
     pub async fn record(&self, reading: Reading, collected: Vec<Collected>, now: Moment) {
-        let mut core = self.core.lock().await;
+        let mut guard = self.core.lock().await;
+        let core = &mut *guard;
         let mut plugins: Vec<Plugin> = collected.iter().map(reported).collect();
-        let values = series::points(&reading, &plugins);
-        core.series = values.iter().map(|(id, _)| id.clone()).collect();
-        let sample = Sample {
-            unix_s: now.unix_s(),
-            clock_synchronised: reading.clock_synchronised,
-            values,
-        };
-        core.append(&sample).await;
+        core.keep(&sample_of(&reading, &plugins, now)).await;
         let day = self.today(&reading, now);
         for (plugin, collected) in plugins.iter_mut().zip(&collected) {
-            add_sums(plugin, collected, core.history.as_ref(), day).await;
+            add_sums(
+                plugin,
+                collected,
+                core.history.as_ref(),
+                &mut core.totals,
+                day,
+            )
+            .await;
         }
         core.judge.judge(&reading, &plugins, now.instant);
         core.plugins = plugins;
@@ -172,18 +175,24 @@ impl Core {
             answer: None,
             judge: Judge::new(config.thresholds, config.essential_services.clone()),
             history,
+            totals: Totals::default(),
             sampled: None,
             plugins: Vec::new(),
             series: Vec::new(),
         }
     }
 
-    async fn append(&mut self, sample: &Sample) {
-        if let Some(history) = &mut self.history
-            && let Err(error) = history.append(sample).await
-        {
-            log::error("history_append_failed", &error);
+    /// Records a sample, and lets the daily totals follow it.
+    async fn keep(&mut self, sample: &Sample) {
+        self.series = sample.values.iter().map(|(id, _)| id.clone()).collect();
+        let mut recorded = false;
+        if let Some(history) = &mut self.history {
+            let appended = history.append(sample).await;
+            recorded = appended
+                .inspect_err(|e| log::error("history_append_failed", e))
+                .is_ok();
         }
+        self.totals.follow(sample, recorded);
     }
 
     /// A collector that sat idle would average its rates over the whole pause, so the latest sample
@@ -212,17 +221,27 @@ fn reported(collected: &Collected) -> Plugin {
     }
 }
 
+/// What the history gets of one sample.
+fn sample_of(reading: &Reading, plugins: &[Plugin], now: Moment) -> Sample {
+    Sample {
+        unix_s: now.unix_s(),
+        clock_synchronised: reading.clock_synchronised,
+        values: series::points(reading, plugins),
+    }
+}
+
 async fn add_sums(
     plugin: &mut Plugin,
     collected: &Collected,
     history: Option<&History>,
+    totals: &mut Totals,
     day: Option<(i64, i64)>,
 ) {
     let Ok(report) = &collected.report else {
         return;
     };
     for sum in &report.sums {
-        let item = sums::item(history, &plugin.id, sum, day).await;
+        let item = totals.item(history, &plugin.id, sum, day).await;
         plugin.items.push(item);
     }
 }
