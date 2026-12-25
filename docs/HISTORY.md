@@ -70,6 +70,13 @@ the one before (whichever takes fewer bits). That is `varint base`, `width` (u8)
   integers (error at most 0.5). Integers are exact either way. This applies to a figure once it is written; what is
   still in memory is unrounded.
 
+For the largest figures of a machine that means:
+
+| Figure | At level 0 | At levels 1 to 3 |
+|---|---|---|
+| Memory, swap and disk used or available, in bytes | **Exact to the byte** (whole numbers, up to 9 PB) | Minimum and maximum exact; the mean within a byte, or a few bytes once an hour of them adds up to more than 9 PB (a volume of some 25 TB) |
+| Network and disk rates, in bytes per second | **Not exact**, and they are quotients to begin with: within 0.5 B/s if any sample of the 5-minute block reached 100 000 B/s, else within 0.0005 B/s | The same, with the block of that level |
+
 ## Power cuts and damage
 
 Every append ends with `fdatasync`, and a new file is followed by `fsync` of the directory. Level 0 is written before
