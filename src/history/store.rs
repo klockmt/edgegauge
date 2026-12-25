@@ -10,7 +10,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use super::block::{Block, LEVELS, LONGEST_GAP_S, encode, new_names, read_names};
+use super::block::{Block, LEVELS, LONGEST_GAP_S, encode, new_names, read_names, start_of};
 use super::segment::{self, Header, NAMES, POINTS, file_header, record, records};
 use crate::series::SeriesId;
 
@@ -286,7 +286,9 @@ impl Store {
         let (start, end) = segment.span?;
         let cap = (self.limit / FILES_IN_LIMIT).clamp(FILE_CAP.0, FILE_CAP.1);
         let shape = LEVELS[level];
-        let next = first > end && first - end <= shape.bucket_s + LONGEST_GAP_S;
+        // Two writings of one stretch of time never share a file: the later one wins by file.
+        let later = start_of(level, first) > start_of(level, end);
+        let next = later && first - end <= shape.bucket_s + LONGEST_GAP_S;
         let in_order = next && last - start < shape.file_span_s;
         (in_order && segment.size < cap).then_some(active)
     }

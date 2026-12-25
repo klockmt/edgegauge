@@ -19,22 +19,24 @@ fn block(samples: &[(i64, f64)]) -> Block {
 }
 
 #[test]
-fn places_a_point_in_the_step_it_starts_in() {
+fn places_a_sample_in_the_step_of_its_time() {
     let steps = range(100, 60, 3);
-    assert_eq!(points_of(99, 10, steps), 0..0);
-    assert_eq!(points_of(100, 10, steps), 0..1);
-    assert_eq!(points_of(219, 60, steps), 1..2);
-    assert_eq!(points_of(280, 10, steps), 3..3);
+    assert_eq!(points_of(99, 99, steps), 0..0);
+    assert_eq!(points_of(100, 100, steps), 0..1);
+    assert_eq!(points_of(219, 219, steps), 1..2);
+    assert_eq!(points_of(280, 280, steps), 3..3);
 }
 
 #[test]
-fn spreads_a_long_point_over_the_steps_it_covers() {
+fn spreads_a_point_over_the_steps_it_was_recorded_in_and_no_others() {
     let steps = range(100, 10, 12);
-    assert_eq!(points_of(100, 60, steps), 0..6);
-    assert_eq!(points_of(70, 60, steps), 0..3);
-    assert_eq!(points_of(160, 60, steps), 6..12);
-    assert_eq!(points_of(215, 60, steps), 12..12);
-    assert_eq!(points_of(0, 60, steps), 0..0);
+    assert_eq!(points_of(125, 150, steps), 2..6);
+    assert_eq!(points_of(70, 110, steps), 0..2);
+    assert_eq!(points_of(40, 90, steps), 0..0);
+    assert_eq!(points_of(200, 900, steps), 10..12);
+    assert_eq!(points_of(215, 900, steps), 11..12);
+    // A long point that straddles two longer steps fills both.
+    assert_eq!(points_of(150, 180, range(100, 60, 3)), 0..2);
 }
 
 #[test]

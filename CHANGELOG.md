@@ -45,3 +45,4 @@ All notable changes to this project are written here, in the form of
 - A guide for writing plugins, in `docs/PLUGINS.md`.
 - The history is kept on disk: four levels up to the configured limit, safe from power cuts.
 - The status answers at once while the history writes to the disk or answers a long query.
+- History charts stay empty where nothing was recorded: before the first start and while the agent was stopped.

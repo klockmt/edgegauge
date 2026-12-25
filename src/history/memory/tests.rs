@@ -20,18 +20,29 @@ fn makes_points_of_the_samples_each_level_covers() {
         value(&mut memory, time, v);
     }
     let minutes = memory.rollups[0].unwritten(&[LOAD]);
-    let stat = |mean, min, max, count| Stat {
+    let stat = |mean, min, max, count, span_s| Stat {
         mean,
         min,
         max,
         count,
+        span_s,
     };
     assert_eq!(
         point(&minutes),
-        [(0, stat(4.0, 2.0, 6.0, 2)), (60, stat(1.0, 1.0, 1.0, 1))]
+        [
+            (0, stat(4.0, 2.0, 6.0, 2, 10)),
+            (60, stat(1.0, 1.0, 1.0, 1, 0))
+        ]
     );
+    // The pause before the third sample ends the hour's first point.
     let hour = memory.rollups[2].unwritten(&[LOAD]);
-    assert_eq!(point(&hour), [(0, stat(3.0, 1.0, 6.0, 3))]);
+    assert_eq!(
+        point(&hour),
+        [
+            (0, stat(4.0, 2.0, 6.0, 2, 10)),
+            (60, stat(1.0, 1.0, 1.0, 1, 0))
+        ]
+    );
     assert_eq!(memory.newest, Some(70));
 }
 
@@ -61,7 +72,7 @@ fn ends_the_open_points_when_the_clock_goes_back() {
     memory.close_all();
     value(&mut memory, 100, 2.0);
     assert_eq!(memory.rollups[2].pending.times, [7_200]);
-    assert_eq!(memory.rollups[2].unwritten(&[LOAD]).times, [7_200, 0]);
+    assert_eq!(memory.rollups[2].unwritten(&[LOAD]).times, [7_200, 100]);
 }
 
 #[test]

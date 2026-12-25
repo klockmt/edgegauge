@@ -12,7 +12,10 @@ The code is `src/history/`; the decisions it follows are in [`DESIGN.md`](DESIGN
 | 3 | 1 h | never | 90 days | every day |
 
 All four are filled from the samples as they arrive, so a mean is always taken over samples. Each point of levels 1 to 3
-keeps the mean, minimum, maximum and the number of samples, which is what keeps a mean of means right across holes.
+keeps the mean, minimum, maximum and the number of samples, which is what keeps a mean of means right across holes, and
+the time from its first sample to its last. Its time is that of the first sample, and it never holds a pause: a series
+with more than 15 s between two samples (the agent stopped, a figure that could not be read) ends one point and starts
+another, so a minute, a quarter or an hour can have several.
 Because ageing removes whole files, a level holds up to one file span more than its age.
 
 ## The directory
@@ -27,8 +30,8 @@ and a plugin started while the history opens cannot hold a lock that was not yet
 A data file is only ever appended to, or removed whole. There are no rewrites and no compaction, so each byte is written
 once per level.
 
-A new file of a level is started when the block does not follow the file's last point (a step back, or a gap longer than
-one point and 5 minutes), when the file has spanned its time, when it has reached 1/32 of the limit (between 64 KiB and
+A new file of a level is started when the block does not begin after the file's last point, in a later minute, quarter
+or hour for levels 1 to 3, or begins more than one point and 5 minutes after it, when the file has spanned its time, when it has reached 1/32 of the limit (between 64 KiB and
 512 KiB), or when it is not whole. So **no file has a gap inside**, and its first and last time say what it speaks for.
 
 ## Layout
@@ -55,8 +58,8 @@ series as they first appear. The record is written twice, so that one damaged by
 
 **Points** (kind 2): `varint rows`, the column of the rows' times, `varint series count`, then per series
 `varint number, varint length, body`, so that a reader skips what it was not asked for. A body is `varint points`; a
-bitmap of the rows that have one, only if not all do; then the columns: one (the value) at level 0, four (count, mean,
-minimum, maximum) above.
+bitmap of the rows that have one, only if not all do; then the columns: one (the value) at level 0, five (count, mean,
+minimum, maximum, seconds from the first sample to the last) above.
 
 **Column**: a tag byte, then the data. Tag 7: every number as an f64. Otherwise the numbers are integers at a scale of
 `10^(tag & 7)`, and bit 3 of the tag says how they are packed: clear, as offsets from the smallest one; set, as steps from
@@ -98,8 +101,9 @@ nothing recorded exists, and forgotten at the first synchronised sample.
 - A sample **not after the newest one, by 5 minutes or less** (a duplicate, a small step back) is not recorded, and
   `append` returns an error.
 - **Further back** means the clock was wrong and was set right. What waits is written, and recording goes on from the new
-  time in new files. Where old and new files cover the same time, **the one written later wins**; nothing is counted
-  twice and nothing is deleted. A clock that was wrong for a while hides only the time it covered.
+  time in new files. Where old and new files cover the same time, **the one written later wins**, for levels 1 to 3
+  by whole minutes, quarters and hours; nothing is counted twice and nothing is deleted. A clock that was wrong for a
+  while hides only the time it covered.
 - A jump **forward** needs no rule: it is a gap.
 - Ageing follows the time of the newest sample written. A clock that is synchronised but far in the future therefore ages
   the finer levels out early. Level 3, which holds everything, is never aged.
@@ -134,9 +138,19 @@ A later version must keep reading version 1: `src/history/tests/version1.hex` is
 
 ## Queries
 
-A query takes the coarsest level whose points are no longer than the step, and fills what is older than that level
-reaches from the coarser ones. A point longer than a step fills every step that starts inside it. Points not yet written,
-and the one still being added up, are included.
+**A step of an answer is filled when something was recorded in it, and is `null` when nothing was.** So there is nothing
+before the agent first ran, and nothing where it was stopped.
+
+A query takes the coarsest level whose points are no longer than the step. Where that level has nothing left, through
+age or the limit, a coarser one stands in. Standing in cannot make up data: a point fills only the steps from its first
+sample to its last, and there is no pause inside it. Nothing has to be guessed about why the finer level is empty: a
+level that never had data for a time has none at any coarser level either.
+
+- A coarser level that stands in shows the figures of its point in each step of that stretch: less detail, not more data.
+- A step that does not start on a mark of the level read (a `from` or `step` that is no multiple of its point) can share
+  a point with its neighbour. Both then show that point's figures, so a minimum or a maximum can come from up to one
+  point away. The four periods of the page always start on the marks.
+- Points not yet written, and the one still being added up, are included.
 
 ## Measured
 

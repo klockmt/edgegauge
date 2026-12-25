@@ -112,6 +112,10 @@ async fn lets_the_new_figures_win_after_the_clock_went_far_back() {
         assert_eq!(raw[280], (T0 + 2_800, value_at(T0 + 2_800)));
         let minute = fixture.mean(&history, T0 + 2_400, 60).await;
         assert_eq!(minute, Some(500.0));
+        // The hour was told twice and only the later telling counts, but for the known limit of a
+        // restart soon after (docs/HISTORY.md).
+        let hour = fixture.mean(&history, T0, 3_600).await;
+        assert!(reopened || hour == Some(500.0), "{hour:?}");
     }
 }
 
@@ -241,3 +245,4 @@ mod crash;
 mod levels;
 mod limit;
 mod sim;
+mod truth;

@@ -4,18 +4,24 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 
-use super::block::{Block, LEVELS, Stat, decode, read_names};
+use super::block::{Block, LEVELS, Stat, decode, read_names, start_of};
 use super::segment::{NAMES, POINTS, records};
 use super::store::{Store, Written};
+use crate::api::SAMPLE_INTERVAL_S;
 use crate::series::SeriesId;
 
 /// The most rows of each level kept while they cannot be written.
 const MOST_ROWS: [usize; 4] = [360, 240, 96, 96];
 /// The unsynchronised samples kept in memory: one hour.
 const MOST_UNSYNCED: usize = 360;
+/// A series whose samples are further apart than this had a pause: one and a half intervals.
+const LONGEST_STEP_S: i64 = SAMPLE_INTERVAL_S as i64 * 3 / 2;
 
+/// A point being added up: the samples of one series with no pause between them.
 #[derive(Debug, Clone, Copy)]
 struct Sum {
+    first: i64,
+    last: i64,
     total: f64,
     count: u32,
     min: f64,
@@ -23,8 +29,10 @@ struct Sum {
 }
 
 impl Sum {
-    fn of(value: f64) -> Sum {
+    fn of(time: i64, value: f64) -> Sum {
         Sum {
+            first: time,
+            last: time,
             total: value,
             count: 1,
             min: value,
@@ -32,37 +40,54 @@ impl Sum {
         }
     }
 
-    fn add(&mut self, value: f64) {
+    fn add(&mut self, time: i64, value: f64) {
+        self.last = time;
         self.total += value;
         self.count += 1;
         (self.min, self.max) = (self.min.min(value), self.max.max(value));
     }
+
+    fn stat(&self) -> Stat {
+        Stat {
+            mean: self.total / f64::from(self.count),
+            min: self.min,
+            max: self.max,
+            count: self.count,
+            span_s: (self.last - self.first) as u32,
+        }
+    }
 }
 
-/// The points of one coarser level: the one being added up, then those waiting to be written.
+/// The points of the current stretch by the time of their first sample.
+type Rows<'a> = BTreeMap<i64, Vec<(&'a SeriesId, Stat)>>;
+
+/// The points of one coarser level: those being added up, then those waiting to be written.
 #[derive(Debug)]
 pub struct Rollup {
-    bucket_s: i64,
+    level: usize,
     open: Option<i64>,
     sums: BTreeMap<SeriesId, Sum>,
+    /// Points of the open stretch that a pause has ended.
+    ended: Vec<(SeriesId, Sum)>,
     pub pending: Block,
     /// Samples before this time are already in a written point.
     done_until: i64,
 }
 
 impl Rollup {
-    fn new(bucket_s: i64) -> Rollup {
+    fn new(level: usize) -> Rollup {
         Rollup {
-            bucket_s,
+            level,
             open: None,
             sums: BTreeMap::new(),
+            ended: Vec::new(),
             pending: Block::default(),
             done_until: i64::MIN,
         }
     }
 
     fn add<'a>(&mut self, time: i64, values: impl IntoIterator<Item = (&'a SeriesId, f64)>) {
-        let start = time - time.rem_euclid(self.bucket_s);
+        let start = start_of(self.level, time);
         if start < self.done_until {
             return;
         }
@@ -71,44 +96,52 @@ impl Rollup {
             self.open = Some(start);
         }
         for (id, value) in values {
-            match self.sums.get_mut(id) {
-                Some(sum) => sum.add(value),
-                None => {
-                    self.sums.insert(id.clone(), Sum::of(value));
-                }
+            self.take(time, id, value);
+        }
+    }
+
+    fn take(&mut self, time: i64, id: &SeriesId, value: f64) {
+        match self.sums.get_mut(id) {
+            Some(sum) if time - sum.last <= LONGEST_STEP_S => sum.add(time, value),
+            Some(sum) => {
+                let ended = std::mem::replace(sum, Sum::of(time, value));
+                self.ended.push((id.clone(), ended));
+            }
+            None => {
+                self.sums.insert(id.clone(), Sum::of(time, value));
             }
         }
     }
 
-    fn open_stats(&self) -> impl Iterator<Item = (&SeriesId, Stat)> {
-        self.sums.iter().map(|(id, sum)| {
-            let stat = Stat {
-                mean: sum.total / f64::from(sum.count),
-                min: sum.min,
-                max: sum.max,
-                count: sum.count,
-            };
-            (id, stat)
-        })
+    fn open_rows(&self) -> Rows<'_> {
+        let ended = self.ended.iter().map(|(id, sum)| (id, sum));
+        let mut rows = Rows::new();
+        for (id, sum) in ended.chain(&self.sums) {
+            rows.entry(sum.first).or_default().push((id, sum.stat()));
+        }
+        rows
     }
 
-    /// Ends the point being added up.
+    /// Ends the points being added up.
     fn close(&mut self) {
-        let Some(start) = self.open.take() else {
+        if self.open.take().is_none() {
             return;
-        };
+        }
         let mut pending = std::mem::take(&mut self.pending);
-        pending.push(start, self.open_stats());
+        for (first, points) in self.open_rows() {
+            pending.push(first, points);
+        }
         self.pending = pending;
         self.sums.clear();
+        self.ended.clear();
     }
 
-    /// The points not yet written, the open one among them, of these series.
+    /// The points not yet written, the open ones among them, of these series.
     pub fn unwritten(&self, ids: &[SeriesId]) -> Block {
         let mut block = self.pending.only(ids);
-        if let Some(start) = self.open {
-            let wanted = self.open_stats().filter(|(id, _)| ids.contains(id));
-            block.push(start, wanted);
+        for (first, points) in self.open_rows() {
+            let wanted = points.into_iter().filter(|(id, _)| ids.contains(id));
+            block.push(first, wanted);
         }
         block
     }
@@ -154,7 +187,7 @@ impl Memory {
     pub fn new() -> Memory {
         Memory {
             pending: Block::default(),
-            rollups: [1, 2, 3].map(|level: usize| Rollup::new(LEVELS[level].bucket_s)),
+            rollups: [1, 2, 3].map(Rollup::new),
             unsynced: Block::default(),
             newest: None,
         }
@@ -225,8 +258,8 @@ impl Memory {
             let last = written.first().map(|f| f.span.1);
             // A point later than every sample is from before the clock went back.
             let last = last.filter(|last| *last <= newest);
-            let done = last.map_or(oldest, |last| last + rollup.bucket_s);
-            rollup.done_until = done - done.rem_euclid(rollup.bucket_s);
+            let done = last.map_or(oldest, |last| last + LEVELS[rollup.level].bucket_s);
+            rollup.done_until = start_of(rollup.level, done);
         }
         let from = self.rollups.iter().map(|r| r.done_until).min();
         self.replay(&samples, from.unwrap_or(oldest))?;
