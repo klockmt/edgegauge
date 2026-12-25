@@ -1,6 +1,6 @@
 // A chart of the history: lit lamps with gaps, the lowest-to-highest band, and the range as text.
-import { bandLamps, columnsFor, extent, firstRecorded, lampsPath, lineLamps, niceTop, panelPath, ROWS } from './chart.js';
-import { GUIDES, guideRow, guidesPath, GUTTER, HALF_ROWS, hanging, MIRRORED_ROWS } from './chart.js';
+import { bandLamps, columnsFor, extent, firstRecorded, lampsPath, litBy, niceTop, panelPath, ROWS } from './chart.js';
+import { GUIDES, guideRow, guidesPath, GUTTER, HALF_ROWS, MIRRORED_ROWS } from './chart.js';
 import { isNumber } from './format.js';
 import { h } from './dom.js';
 
@@ -32,13 +32,6 @@ function labelOf(spec, lines, model) {
 	return words.t('chartLabel', { title: spec.title, period, lines: lines.map(part).join('; ') });
 }
 
-// In a mirrored chart the first line rises from the middle and the second hangs from it.
-function litBy(line, spec, top, columns) {
-	if (!spec.mirrored) return lineLamps(line.data.mean, top, columns);
-	const lit = lineLamps(line.data.mean, top, columns, HALF_ROWS);
-	return line.at ? hanging(lit, MIRRORED_ROWS) : lit;
-}
-
 // The rows a chart is read by, with their labels: the zero of a mirrored one, or 20, 40, 60 and 80.
 const guidesOf = (spec) =>
 	spec.mirrored ? [{ row: HALF_ROWS, text: '0' }] : GUIDES.map((value) => ({ row: guideRow(value), text: spec.guide(value) }));
@@ -52,9 +45,11 @@ function guidesView(spec, columns) {
 function drawing(spec, lines, top, model) {
 	const band = lines.length === 1 && model.history.step >= BAND_FROM_STEP_S;
 	const columns = columnsFor(model.plotWidths.get(spec.id));
+	const sinceText = (seconds) => sinceOf(seconds, model.say);
+	model.charts.set(spec.id, { mirrored: spec.mirrored, lines, top, columns, step: model.history.step, sinceText });
 	const paths = lines.flatMap((line) => [
 		band ? h('path', { class: 'spread', d: lampsPath(bandLamps(line.data.min, line.data.max, top, columns)) }) : null,
-		h('path', { class: `line line-${line.at}`, d: lampsPath(litBy(line, spec, top, columns)) }),
+		h('path', { class: `line line-${line.at}`, d: lampsPath(litBy(spec, line, top, columns)) }),
 	]);
 	return panel(spec, columns, { role: 'img', 'aria-label': labelOf(spec, lines, model) }, paths);
 }
@@ -78,12 +73,14 @@ function scaleAxis(spec, lines, top, words) {
 	return h('div', { class: 'axis', 'aria-hidden': 'true' }, h('span', null, spec.format(top)), h('span', null, text));
 }
 
+const sinceOf = (seconds, { words, format }) => words.t('ago', { age: format.duration(seconds) });
+
 function timeAxis(count, model) {
 	const { words, format } = model.say;
 	const age = model.old ? model.ageS : 0;
-	const length = format.duration(count * model.history.step + age);
+	const since = sinceOf(count * model.history.step + age, model.say);
 	const end = age ? words.t('lastReading', { age: format.duration(age) }) : words.t('now');
-	return h('div', { class: 'axis', 'aria-hidden': 'true' }, h('span', null, words.t('ago', { age: length })), h('span', null, end));
+	return h('div', { class: 'axis', 'aria-hidden': 'true' }, h('span', { class: 'since' }, since), h('span', null, end));
 }
 
 function coverage(lines, model) {

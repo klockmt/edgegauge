@@ -81,6 +81,8 @@ All notable changes to this project are written here, in the form of
 - The shortest period of the history and its charts is 10 minutes, no longer 15 (`period=10min`).
 - The page appears softly when it opens and moves with its changes: charts, gauges, folds and the
   chosen period. It stays still for a person who asked for less motion.
+- Choosing another period zooms the charts through time, away from now for a longer one and closer for
+  a shorter one.
 - Another period opens without a dark moment: the page asks for the other periods ahead, and keeps
   the charts it has until the new ones are there.
 

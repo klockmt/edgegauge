@@ -28,9 +28,10 @@ const firstSeries = (entry) => [...entry.series.values()].find((s) => s.mean.som
 class Motion {
 	period = null;
 	points = [];
+	charts = new Map();
 
-	constructor({ root, reduced }) {
-		Object.assign(this, { root, reduced });
+	constructor({ root, reduced, zoom }) {
+		Object.assign(this, { root, reduced, zoom });
 	}
 
 	animate(element, frames, options) {
@@ -42,13 +43,22 @@ class Motion {
 		}
 	}
 
-	/** After each drawing: a new period lights up from the left, a new point pushes the line. */
-	drawn(period, entry) {
+	/** After each drawing: another period is zoomed to, a new point pushes the line. */
+	drawn(period, entry, charts) {
 		if (entry.state !== 'ok') return;
 		const points = firstSeries(entry);
-		if (period !== this.period) this.sweep();
+		if (period !== this.period) this.arrive(charts);
 		else if (points !== this.points) this.slide(shiftOf(this.points, points), points.length);
-		Object.assign(this, { period, points });
+		Object.assign(this, { period, points, charts });
+	}
+
+	// The first charts light up from the left, and so do all where the browser cannot zoom.
+	arrive(charts) {
+		if (this.reduced()) return;
+		if (!this.zoom || !this.charts.size) return this.sweep();
+		this.zoom.start(this.charts, charts);
+		const held = [{ opacity: 0 }, { opacity: 0, offset: 0.8 }];
+		this.root.querySelectorAll('.spread').forEach((band) => this.animate(band, held, { duration: 1800 }));
 	}
 
 	sweep() {
@@ -83,7 +93,8 @@ class Motion {
 }
 
 /**
- * `root` holds the charts, `reduced()` tells whether the person asked for less motion.
- * @example createMotion({ root: main, reduced: () => query.matches }).drawn('1h', entry)
+ * `root` holds the charts, `reduced()` tells whether the person asked for less motion, and `zoom`
+ * goes from the charts of one period to another's, or is null.
+ * @example createMotion({ root: main, reduced: () => query.matches, zoom }).drawn('1h', entry, charts)
  */
 export const createMotion = (ports) => new Motion(ports);

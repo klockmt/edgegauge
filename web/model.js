@@ -17,7 +17,8 @@ export const pageTitle = (status) => (status?.machine.name ? `${status.machine.n
 
 /**
  * `state` is `{ status, answeredAt, failed, period }`, `say` is `{ words, format }`, `plotWidths` the
- * width in px of each chart drawn before, by its section's id.
+ * width in px of each chart drawn before, by its section's id. The views put in `charts`, by the same
+ * id, what each chart was drawn from.
  */
 export function modelOf(state, say, now, history, plotWidths = new Map()) {
 	const ageS = ageSeconds(state.answeredAt, now);
@@ -28,6 +29,7 @@ export function modelOf(state, say, now, history, plotWidths = new Map()) {
 		period: state.period,
 		history,
 		plotWidths,
+		charts: new Map(),
 		old: Boolean(state.status) && ageS >= STALE_AFTER_S,
 		health: healthOf(facts, say),
 		ageText: ageLine(facts, say),

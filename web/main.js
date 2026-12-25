@@ -9,6 +9,7 @@ import { createSession } from './session.js';
 import { detailView } from './view.js';
 import { titleView } from './view-top.js';
 import { createWords, pickLanguage } from './words.js';
+import { createZoom } from './zoom.js';
 
 const PERIODS = ['10min', '1h', '24h', '7d'];
 const HISTORY_TIMEOUT_MS = 10000;
@@ -21,7 +22,12 @@ const periodBox = document.getElementById('period');
 const wide = matchMedia('(min-width: 56.25em) and (min-height: 31.25em)');
 
 const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const motion = createMotion({ root: main, reduced: () => lessMotion.matches });
+const zoom = createZoom({ root: main, nextFrame: (run) => requestAnimationFrame(run), screenHeight: () => innerHeight });
+const motion = createMotion({
+	root: main,
+	reduced: () => lessMotion.matches,
+	zoom: CSS.supports('d', 'path("M0 0")') ? zoom : null,
+});
 
 let say = null;
 
@@ -46,13 +52,16 @@ function measurePlots() {
 function render(state) {
 	const { period, entry } = hold(state.period, history.get(state.period));
 	const draw = () => modelOf({ ...state, period }, say, clock(), entry, plotWidths);
-	const model = draw();
+	let model = draw();
 	patch(title, titleView(model));
 	patch(main, detailView(model));
-	if (measurePlots()) patch(main, detailView(draw()));
+	if (measurePlots()) {
+		model = draw();
+		patch(main, detailView(model));
+	}
 	main.classList.toggle('stale', model.old);
 	document.title = pageTitle(state.status);
-	motion.drawn(period, entry);
+	motion.drawn(period, entry, model.charts);
 }
 
 const session = createSession({

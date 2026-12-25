@@ -42,7 +42,8 @@ It shows the health of a few small servers to one person, who opens it mostly on
 - A pixel by the age of the figures: green while answers come, red after 5 s without one, grey while connecting. The
   text beside it says the same.
 - Motion only shows a change: the blocks appear one after the other when the page opens, a chart
-  moves when a point comes and lights up from the left when the period changes, a gauge fills cell by cell, a fold
+  moves when a point comes and lights up from the left when the page opens. Another
+  period zooms the charts through time, held at "now". A gauge fills cell by cell, a fold
   slides, the pixel pulses with each answer. Figures change at once. Nothing moves for a person who asked for less
   motion.
 - No logs section.

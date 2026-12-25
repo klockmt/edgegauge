@@ -78,6 +78,17 @@ export function bandLamps(low, high, top, columns) {
  */
 export const hanging = (lit, rows) => lit.map(([column, row]) => [column, rows - 1 - row]);
 
+/**
+ * The lamps of one line of a chart. In a mirrored one the first line rises from the middle and
+ * the second hangs from it.
+ * @example litBy({ mirrored: false }, { at: 0, data: { mean: [0, 100] } }, 100, 2)
+ */
+export function litBy({ mirrored }, line, top, columns) {
+	if (!mirrored) return lineLamps(line.data.mean, top, columns);
+	const lit = lineLamps(line.data.mean, top, columns, HALF_ROWS);
+	return line.at ? hanging(lit, MIRRORED_ROWS) : lit;
+}
+
 /** Each lamp is a stroke of no length, which the round line cap draws as a dot. */
 export const lampsPath = (lit) => lit.map(([column, row]) => `M${column}.5 ${row}.5h.01`).join('');
 
