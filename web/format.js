@@ -57,12 +57,12 @@ function unitTable(n, words, rate) {
 
 /**
  * Formats in the words' language; anything that is not a number reads "no data". `byteRate` and
- * `bitRate` take the figure's name as well, to keep its unit.
+ * `bitRate` take the figure's name as well, to keep its unit; `now()` times how long.
  * @example createFormat(words).bitRate(500, 'rx eth0') // '4.0 kbit/s'
  */
-export function createFormat(words) {
+export function createFormat(words, now = () => performance.now()) {
 	const n = numbers(words.language);
-	const rate = createRates(n);
+	const rate = createRates(n, now);
 	const units = unitTable(n, words, rate);
 	const or = (format) => (value, figure) => (isNumber(value) ? format(value, figure) : words.t('noData'));
 	const other = (unit) => or((v) => (unit ? `${n(v, 2)} ${unit}` : n(v, 2)));

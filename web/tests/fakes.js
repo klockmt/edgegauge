@@ -6,9 +6,9 @@ import { createWords } from '../words.js';
 
 export const fixture = (name) => JSON.parse(readFileSync(new URL(`../../fixtures/${name}.json`, import.meta.url), 'utf8'));
 
-export function sayIn(language) {
+export function sayIn(language, now) {
 	const words = createWords(language);
-	return { words, format: createFormat(words) };
+	return { words, format: createFormat(words, now) };
 }
 
 /** Time that moves only when told to, with the timers that hang on it. */
