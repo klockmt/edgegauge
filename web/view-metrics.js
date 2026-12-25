@@ -34,7 +34,7 @@ export function cpuView(model) {
 	const { cpu } = model.status;
 	const { words, format } = model.say;
 	const title = words.t('cpu');
-	const spec = { id: 'sec-cpu', title, current: cpu.usage_pct, format: format.percent, top: 100 };
+	const spec = { id: 'sec-cpu', title, current: cpu.usage_pct, format: format.percent, top: 100, guide: format.percent };
 	return metric(
 		model,
 		{ id: 'sec-cpu', title, figure: format.percent(cpu.usage_pct), level: sectionLevel(model, 'cpu') },
@@ -62,7 +62,7 @@ export function memoryView(model) {
 	const current = shareOf(memory.used_bytes, memory.total_bytes);
 	const title = words.t('memory');
 	const scale = (bytes) => shareOf(bytes, memory.total_bytes);
-	const spec = { id: 'sec-memory', title, current, format: format.percent, top: 100, scale };
+	const spec = { id: 'sec-memory', title, current, format: format.percent, top: 100, guide: format.percent, scale };
 	return metric(
 		model,
 		{ id: 'sec-memory', title, figure: format.percent(current), level: sectionLevel(model, 'memory') },
@@ -90,7 +90,7 @@ function networkChart(model, first) {
 	];
 	const current = first.rx_bytes_per_s ?? first.tx_bytes_per_s;
 	// A quiet hour still has a scale of at least 1 kbit/s.
-	const spec = { id: 'sec-network', title: words.t('network'), current, format: format.bitRate, floor: 125 };
+	const spec = { id: 'sec-network', title: words.t('network'), current, format: format.bitRate, floor: 125, mirrored: true };
 	return chartView({ ...spec, lines }, model);
 }
 
@@ -138,7 +138,7 @@ function diskBody(model, disk, id, level) {
 	const { words, format } = model.say;
 	// The agent's percentage leaves out the reserved blocks; the chart counts the same way.
 	const whole = (disk.used_bytes ?? 0) + (disk.available_bytes ?? NaN);
-	const spec = { id, title: words.t('diskNamed', { mount: disk.mount }), current: disk.used_pct, format: format.percent, top: 100 };
+	const spec = { id, title: words.t('diskNamed', { mount: disk.mount }), current: disk.used_pct, format: format.percent, top: 100, guide: format.percent };
 	const chart = { ...spec, scale: (bytes) => shareOf(bytes, whole), lines: [{ series: diskSeries(disk.mount) }] };
 	return [
 		meter(disk.used_pct, level),
@@ -187,7 +187,7 @@ export function temperatureView(model) {
 		const figure = sensors ? null : words.t('noData');
 		return metric(model, { id, title, figure, level }, sensors ? h('p', null, words.t('noSensors')) : null);
 	}
-	const spec = { id, title, current: cpu.temperature_c, format: format.temperature, top: 100 };
+	const spec = { id, title, current: cpu.temperature_c, format: format.temperature, top: 100, guide: (value) => `${value}°` };
 	// Without a processor sensor there is no headline figure: each sensor says its own below.
 	const figure = isNumber(cpu.temperature_c) ? format.temperature(cpu.temperature_c) : null;
 	return metric(

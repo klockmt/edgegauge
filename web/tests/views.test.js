@@ -97,7 +97,25 @@ test('a disk chart appears once its series is recorded, and long periods get a b
 	const column = [1e9, 2e9, 3e9];
 	const held = { state: 'ok', series: new Map([[id, { id, mean: column, min: column, max: column }]]), step: 900 };
 	const disk = byId(view(status, { held }), 'sec-disk-0');
-	assert.deepEqual(elements(disk).filter((n) => n.tag === 'path' && n.attrs.class).map((n) => n.attrs.class), ['off', 'spread', 'line line-0']);
+	assert.deepEqual(elements(disk).filter((n) => n.tag === 'path' && n.attrs.class).map((n) => n.attrs.class), ['off', 'guide', 'spread', 'line line-0']);
+});
+
+test('charts up to 100 have guides at 20, 40, 60 and 80, the network at 0', () => {
+	const tree = view(fixture('status-ok'));
+	const labels = (id) => elements(byId(tree, id)).filter((n) => n.attrs.class === 'guide-label').map(textOf);
+	for (const id of ['sec-cpu', 'sec-memory', 'sec-disk-0']) assert.deepEqual(labels(id), ['80%', '60%', '40%', '20%'], id);
+	assert.deepEqual(labels('sec-temperatures'), ['80°', '60°', '40°', '20°']);
+	assert.deepEqual(labels('sec-network'), ['0']);
+});
+
+test('what is sent hangs from the middle, below what is received', () => {
+	const network = byId(view(fixture('status-ok')), 'sec-network');
+	const rows = (at) => {
+		const path = elements(network).find((n) => n.attrs.class === `line line-${at}`);
+		return [...path.attrs.d.matchAll(/ (\d+)\.5h/g)].map((m) => Number(m[1]));
+	};
+	assert.ok(Math.max(...rows(0)) <= 13);
+	assert.ok(Math.min(...rows(1)) >= 15, 'row 14 is the zero');
 });
 
 test('old figures keep their problems and end the chart at the last reading', () => {

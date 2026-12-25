@@ -1,18 +1,27 @@
 // The geometry of a chart: a panel of round lamps, some of them lit. A null is a gap.
 import { isNumber } from './format.js';
 
-export const ROWS = 18;
-const DEFAULT_COLUMNS = 88;
+// 20 steps from the bottom to the top: on a scale of 100 each row is 5, and every guide falls on one.
+export const ROWS = 21;
+// Of each half of a mirrored chart; the row between them is its zero.
+export const HALF_ROWS = 14;
+export const MIRRORED_ROWS = 2 * HALF_ROWS + 1;
+const DEFAULT_COLUMNS = 82;
 const LAMP_PX = 4;
 
+/** The values a scale of 100 is read by. */
+export const GUIDES = [80, 60, 40, 20];
+// The columns the labels of the guides take, on every chart so that all start at the same place.
+export const GUTTER = 6;
+
 /**
- * How many columns of lamps fit a panel this wide, its margin of one lamp left out; a usual phone's
- * before it was measured.
- * @example columnsFor(360) // 88
+ * How many columns of lamps fit a panel this wide, its margin of one lamp and its labels
+ * left out; a usual phone's before it was measured.
+ * @example columnsFor(360) // 82
  */
 export function columnsFor(widthPx) {
 	if (!(widthPx > 0)) return DEFAULT_COLUMNS;
-	return Math.min(Math.max(Math.round(widthPx / LAMP_PX) - 2, 30), 300);
+	return Math.min(Math.max(Math.round(widthPx / LAMP_PX) - 2 - GUTTER, 30), 300);
 }
 
 // Between two points the straight line, and next to a gap the nearest point.
@@ -33,10 +42,10 @@ function columnValues(values, columns) {
 }
 
 // Row 0 is at the top of the panel.
-const rowOf = (value, top) => Math.round((1 - Math.min(Math.max(value / top, 0), 1)) * (ROWS - 1));
+const rowOf = (value, top, rows) => Math.round((1 - Math.min(Math.max(value / top, 0), 1)) * (rows - 1));
 
-const spanOf = (values, top) =>
-	values.length ? { from: rowOf(Math.max(...values), top), to: rowOf(Math.min(...values), top) } : null;
+const spanOf = (values, top, rows) =>
+	values.length ? { from: rowOf(Math.max(...values), top, rows), to: rowOf(Math.min(...values), top, rows) } : null;
 
 const lamps = (span, column) =>
 	span ? Array.from({ length: Math.max(0, span.to - span.from + 1) }, (_, i) => [column, span.from + i]) : [];
@@ -49,25 +58,38 @@ function joined(span, before) {
 
 /**
  * The lamps `[column, row]` a line of values lights.
- * @example lineLamps([0, 100], 100, 2) // [[0, 17], [1, 0], [1, 1], … [1, 16]]
+ * @example lineLamps([0, 100], 100, 2) // [[0, 20], [1, 0], [1, 1], … [1, 19]]
  */
-export function lineLamps(values, top, columns) {
-	const spans = columnValues(values, columns).map((held) => spanOf(held, top));
+export function lineLamps(values, top, columns, rows = ROWS) {
+	const spans = columnValues(values, columns).map((held) => spanOf(held, top, rows));
 	return spans.flatMap((span, column) => lamps(joined(span, spans[column - 1]), column));
 }
 
 /** The lamps between the lowest and the highest value of each column. */
 export function bandLamps(low, high, top, columns) {
 	const [lows, highs] = [low, high].map((values) => columnValues(values, columns));
-	const span = (column) => (lows[column].length && highs[column].length ? spanOf([...lows[column], ...highs[column]], top) : null);
+	const span = (column) => (lows[column].length && highs[column].length ? spanOf([...lows[column], ...highs[column]], top, ROWS) : null);
 	return lows.flatMap((_, column) => lamps(span(column), column));
 }
+
+/**
+ * The same lamps upside down in a panel of so many rows: 0 is on top and the values hang from it.
+ * @example hanging([[0, 0]], 29) // [[0, 28]]
+ */
+export const hanging = (lit, rows) => lit.map(([column, row]) => [column, rows - 1 - row]);
 
 /** Each lamp is a stroke of no length, which the round line cap draws as a dot. */
 export const lampsPath = (lit) => lit.map(([column, row]) => `M${column}.5 ${row}.5h.01`).join('');
 
+const rowPath = (row, columns) => `M.5 ${row}.5H${columns}`;
+
 /** Every row of the panel as one line; its dashes draw the lamps that are off. */
-export const panelPath = (columns) => Array.from({ length: ROWS }, (_, row) => `M.5 ${row}.5H${columns}`).join('');
+export const panelPath = (columns, rows = ROWS) => Array.from({ length: rows }, (_, row) => rowPath(row, columns)).join('');
+
+/** The row of a guide on a scale of 100. */
+export const guideRow = (guide) => rowOf(guide, 100, ROWS);
+
+export const guidesPath = (columns, rows) => rows.map((row) => rowPath(row, columns)).join('');
 
 /**
  * The lowest and the highest value recorded, peaks included, or null with nothing recorded.

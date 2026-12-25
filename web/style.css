@@ -33,6 +33,7 @@
 	--focus: #a2bcff;
 	--panel: #0a0d0b;
 	--off: #1b231e;
+	--guide: #56705f;
 	--lit: #7fe0a0;
 	--edge: min(1rem, 4.5vw);
 	--bar-height: 4rem;
@@ -57,6 +58,7 @@
 		--focus: #2250c8;
 		--panel: #edf2ee;
 		--off: #d3dcd5;
+		--guide: #7f9686;
 		--lit: #14733a;
 	}
 }
@@ -163,9 +165,12 @@ button.row:focus-visible { outline-offset: -3px; }
 .plot { display: block; width: 100%; height: auto; margin: .375rem 0; background: var(--panel); outline: 1px solid var(--hairline); }
 .plot path { fill: none; stroke-linecap: round; }
 .off { stroke: var(--off); stroke-width: .5; stroke-dasharray: .01 .99; }
+.guide { stroke: var(--guide); stroke-width: .5; stroke-dasharray: .01 .99; }
+/* In lamps, not rem: the labels must fit between the rows they name. */
+.guide-label { fill: var(--weak); font-size: 2.75px; text-anchor: end; dominant-baseline: central; }
 .line { stroke: var(--lit); stroke-width: .8; }
-/* Smaller lamps, so that the second line differs by more than colour. */
-.line-1 { stroke: var(--focus); stroke-width: .5; }
+/* The second line also differs by its place: it hangs from the middle. */
+.line-1 { stroke: var(--focus); }
 .spread { stroke: var(--lit); stroke-width: .6; opacity: .35; }
 /* Green says all is well: a block with a problem has its line in the colour of the problem. */
 .metric:has(> .attention) :is(.line-0, .spread) { stroke: var(--warn); }
@@ -186,7 +191,7 @@ button.row:focus-visible { outline-offset: -3px; }
 .legend > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1rem; padding: .125rem 0; }
 .legend dt { color: var(--weak); display: flex; align-items: center; gap: .5rem; }
 .legend dt::before { content: ""; width: 1rem; height: .25rem; background: radial-gradient(circle, var(--lit) 60%, transparent 65%) 0 0 / .25rem .25rem; }
-.legend .key-1::before { background-image: radial-gradient(circle, var(--focus) 35%, transparent 40%); }
+.legend .key-1::before { background-image: radial-gradient(circle, var(--focus) 60%, transparent 65%); }
 .legend dd { margin-left: auto; }
 
 .pairs { padding: 0 var(--edge); }
