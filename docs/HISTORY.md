@@ -187,6 +187,10 @@ to that was not measured.
 | `query`, 16 series: the whole year in 10 000 points | 277 ms | | 279 ms |
 | `raw`, one series, one day | 11 ms | | |
 
+The year was run before the points of levels 1 to 3 kept the seconds from their first to their last sample. A run of
+10 days with and without them, side by side, gave level 0 unchanged, levels 1 to 3 larger by 2 to 5% (so about 55 MB
+after a year) and the longest queries up to 12% slower.
+
 The queries ran with the files in the page cache.
 
 Memory with 150 series: the points waiting to be written were 5 178 (about 0.2 MB) when measured, and are never more
