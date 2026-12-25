@@ -34,13 +34,14 @@ function durationOf(n, t, seconds) {
 }
 
 /** Each unit of the API: a unit a newer agent sends is shown with its own name. */
-function unitTable(n, percent, size, duration) {
+function unitTable(n, words) {
+	const percentage = new Intl.NumberFormat(words.language, { style: 'percent', maximumFractionDigits: 0 });
 	return {
 		count: (v) => n(v, Number.isInteger(v) ? 0 : 1),
-		pct: percent,
-		bytes: size,
+		pct: (v) => percentage.format(v / 100),
+		bytes: (v) => sizeOf(n, v),
 		bytes_per_s: (v) => `${n(v / 1e6, 1)} MB/s`,
-		s: duration,
+		s: (v) => durationOf(n, words.t, v),
 		ms: (v) => `${n(v, 0)} ms`,
 		c: (v) => `${n(v, 0)} °C`,
 		mhz: (v) => `${n(v, 0)} MHz`,
@@ -57,24 +58,18 @@ function unitTable(n, percent, size, duration) {
  */
 export function createFormat(words) {
 	const n = numbers(words.language);
-	const percentage = new Intl.NumberFormat(words.language, { style: 'percent', maximumFractionDigits: 0 });
+	const units = unitTable(n, words);
 	const or = (format) => (value) => (isNumber(value) ? format(value) : words.t('noData'));
-	const percent = or((v) => percentage.format(v / 100));
-	const size = or((v) => sizeOf(n, v));
-	const duration = or((v) => durationOf(n, words.t, v));
-	const units = unitTable(n, percent, size, duration);
 	const value = (figure, unit) => {
-		if (!isNumber(figure)) return words.t('noData');
-		if (Object.hasOwn(units, unit)) return units[unit](figure);
-		return unit ? `${n(figure, 2)} ${unit}` : n(figure, 2);
+		if (Object.hasOwn(units, unit)) return or(units[unit])(figure);
+		return or((v) => (unit ? `${n(v, 2)} ${unit}` : n(v, 2)))(figure);
 	};
-	const decimal = (digits) => or((v) => n(v, digits));
 	return {
-		percent,
-		size,
-		duration,
 		value,
-		load: decimal(2),
+		percent: or(units.pct),
+		size: or(units.bytes),
+		duration: or(units.s),
+		load: or((v) => n(v, 2)),
 		share: or((v) => `${n(v, 1)}%`),
 		temperature: or(units.c),
 		frequency: or(units.mhz),

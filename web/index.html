@@ -1,11 +1,20 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>edgegauge</title>
-<link rel="stylesheet" href="style.css">
-<h1>edgegauge</h1>
-<p id="state">The page is not built yet.</p>
-<p><a href="api/v1/status">Status as JSON</a></p>
-<script src="page.js"></script>
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<meta name="color-scheme" content="dark light">
+	<meta name="theme-color" content="#0c0c0c" media="(prefers-color-scheme: dark)">
+	<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+	<link rel="icon" href="icon.svg" type="image/svg+xml">
+	<title>edgegauge</title>
+	<link rel="stylesheet" href="style.css">
+	<script type="module" src="main.js"></script>
+</head>
+<body>
+	<header class="bar" id="bar"><div class="title" id="title"></div></header>
+	<main class="detail" id="detail"></main>
+	<fieldset class="period" id="period"></fieldset>
+	<noscript><p>This page needs JavaScript.</p><p lang="pt-BR">Esta página precisa de JavaScript.</p></noscript>
+</body>
 </html>

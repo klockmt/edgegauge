@@ -27,3 +27,4 @@ All notable changes to this project are written here, in the form of
 - `--help` after any command prints the usage; `schema --help` no longer writes a `--help` directory.
 - In the demo each curve ends at the figure of the chosen state.
 - The check runs the page's tests with `node --test`; `web/tests/` is not embedded in the binary.
+- The page: whether all is well as a sentence, the problems, CPU, memory, network, disk and temperature with charts of the history, and details on demand. English and Portuguese, dark or light, made for a phone.
