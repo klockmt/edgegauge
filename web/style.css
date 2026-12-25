@@ -263,8 +263,13 @@ small { color: var(--weak); font-size: .8125rem; line-height: 1.125rem; }
 	.period { position: static; flex: 0 1 21.25rem; margin: 0; }
 	html { scroll-padding-bottom: 1rem; }
 	.detail { padding-bottom: 2rem; }
+	/* The rows are as wide as what is above them; their text starts where the titles do. */
+	.folds { margin-inline: var(--edge); }
+	.folds > details { --edge: 0px; }
 	.band { margin-inline: var(--edge); padding: .625rem .875rem; border: 1px solid var(--hairline); border-radius: .625rem; }
 	.plot { height: 6.5rem; }
+	/* With no padding left, the focus ring goes around the row. */
+	summary:focus-visible { outline-offset: .375rem; }
 }
 
 @media (min-width: 75em) and (min-height: 31.25em) {
