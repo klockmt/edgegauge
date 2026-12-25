@@ -8,3 +8,4 @@ All notable changes to this project are written here, in the form of
 ### Added
 
 - The `edgegauge.plugin/v1` format, with daily sums a plugin declares.
+- The series ids of the history.
