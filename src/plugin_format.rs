@@ -87,13 +87,17 @@ pub enum Sum {
         label: Localized,
         power: String,
     },
-    /// Seconds of the day during which the item `item` was above the item `limit` (same unit).
+    /// Seconds of the day during which the item `item` was above the item `limit` (same unit) and,
+    /// where `while` names one, the boolean item was true.
     DailyTimeAbove {
         #[schemars(regex(pattern = r"^[a-z0-9_]{1,64}$"))]
         id: String,
         label: Localized,
         item: String,
         limit: String,
+        /// A boolean item of this report: only the moments at which it is true count.
+        #[serde(rename = "while", default, skip_serializing_if = "Option::is_none")]
+        only_while: Option<String>,
     },
 }
 
@@ -208,15 +212,38 @@ impl Report {
                 Some(Unit::W) | None => Ok(()),
                 Some(unit) => refuse(format!("item {power:?} has unit {unit:?}: expected w")),
             },
-            Sum::DailyTimeAbove { item, limit, .. } => {
-                match (self.number_unit(item)?, self.number_unit(limit)?) {
-                    (Some(a), Some(b)) if a != b => refuse(format!(
-                        "items {item:?} and {limit:?} have units {a:?} and {b:?}: expected the same"
-                    )),
-                    _ => Ok(()),
-                }
+            Sum::DailyTimeAbove {
+                id,
+                item,
+                limit,
+                only_while,
+                ..
+            } => {
+                self.check_same_unit(item, limit)?;
+                let flag = only_while.as_ref();
+                flag.map_or(Ok(()), |flag| self.check_boolean(id, flag))
             }
         }
+    }
+
+    fn check_same_unit(&self, item: &str, limit: &str) -> Result<(), FormatError> {
+        match (self.number_unit(item)?, self.number_unit(limit)?) {
+            (Some(a), Some(b)) if a != b => refuse(format!(
+                "items {item:?} and {limit:?} have units {a:?} and {b:?}: expected the same"
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// `while` names a boolean item. One whose value cannot be read passes, as a number does.
+    fn check_boolean(&self, sum: &str, flag: &str) -> Result<(), FormatError> {
+        let found = self.items.iter().find(|item| item.id == flag);
+        let wanted = match found.map(|item| &item.value) {
+            Some(None | Some(Value::Boolean { .. })) => return Ok(()),
+            Some(Some(_)) => "a boolean item",
+            None => "an item id",
+        };
+        refuse(format!("sum {sum:?}: while {flag:?}: expected {wanted}"))
     }
 
     /// The unit of the numeric item `id`; `None` while its value cannot be read.

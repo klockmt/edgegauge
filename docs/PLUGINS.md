@@ -77,9 +77,10 @@ A complete example, with every kind of value and both kinds of sum. The full con
     {
       "kind": "daily_time_above",
       "id": "hot_today",
-      "label": { "en": "Too hot today", "pt-BR": "Quente demais hoje" },
+      "label": { "en": "Too hot while charging today", "pt-BR": "Quente demais carregando hoje" },
       "item": "temperature",
-      "limit": "temperature_limit"
+      "limit": "temperature_limit",
+      "while": "charging"
     }
   ]
 }
@@ -104,10 +105,31 @@ the current local day. Each result shows up as one more item of the plugin.
 | `kind` | Result | Needs |
 |---|---|---|
 | `daily_energy` | energy in Wh | `power`: the `id` of an item with unit `w` |
-| `daily_time_above` | seconds spent above the limit | `item` and `limit`: the `id`s of two items with the same unit; the limit is an item too |
+| `daily_time_above` | seconds spent above the limit | `item` and `limit`: the `id`s of two items with the same unit; the limit is an item too. Optionally `while`: the `id` of a boolean item |
 
 The result is `null` while there is no history or the clock is not synchronised. Only measured time
 counts: across a gap a sample stands for one interval, so a day with holes adds up to less.
+
+With `while`, only the moments at which that boolean item is `true` count. Above the limit is not
+always worth counting: a battery resting at 82 % with a limit of 80 % is fine, one still charging
+there is not.
+
+| The `while` item at a moment | That moment |
+|---|---|
+| `true` | counts, when the item is above its limit |
+| `false` | measured, and adds 0 s: a day without charging reads 0 s |
+| `null` | not recorded, as when the limit is `null`: a day on which it was never read has no result |
+
+The report is refused when `while` names no item, or an item that is not a boolean (one whose value
+is `null` passes). `daily_energy` takes no `while`: to add up energy only at some moments, report a
+power item that is 0 W at the others, which is a figure of its own.
+
+### History
+
+Number items are kept in the history, and boolean ones as 0 and 1, under
+`plugin.<report id>.<item id>`; texts are not. So `/api/v1/history?series=plugin.battery.charging`
+answers for each point the share of its time the item was true (`mean`), and in `min` and `max`
+whether it was ever false or true.
 
 ## Exec channel
 
@@ -121,7 +143,7 @@ set -eu
 dir=${BATTERY_DIR:-/sys/class/power_supply/battery}
 
 # A figure that cannot be read is null, never guessed.
-percent=null state=ok power=null
+percent=null state=ok power=null limit=null charging=null
 if value=$(cat "$dir/capacity" 2>/dev/null); then
 	percent="{\"type\":\"number\",\"number\":$value,\"unit\":\"pct\"}"
 	if [ "$value" -lt 15 ]; then state=attention; fi
@@ -129,6 +151,14 @@ fi
 if value=$(cat "$dir/power_now" 2>/dev/null); then
 	watts=$(echo "$value" | awk '{ printf "%.3f", $1 / 1000000 }')
 	power="{\"type\":\"number\",\"number\":$watts,\"unit\":\"w\"}"
+fi
+if value=$(cat "$dir/charge_control_end_threshold" 2>/dev/null); then
+	limit="{\"type\":\"number\",\"number\":$value,\"unit\":\"pct\"}"
+fi
+if value=$(cat "$dir/status" 2>/dev/null); then
+	flag=false
+	if [ "$value" = Charging ]; then flag=true; fi
+	charging="{\"type\":\"boolean\",\"boolean\":$flag}"
 fi
 
 cat <<EOF
@@ -140,11 +170,18 @@ cat <<EOF
     { "id": "percent", "label": { "en": "Charge", "pt-BR": "Carga" },
       "value": $percent, "state": "$state" },
     { "id": "power", "label": { "en": "Power", "pt-BR": "Potência" },
-      "value": $power, "state": "ok" }
+      "value": $power, "state": "ok" },
+    { "id": "limit", "label": { "en": "Charge limit", "pt-BR": "Limite de carga" },
+      "value": $limit, "state": "ok" },
+    { "id": "charging", "label": { "en": "Charging", "pt-BR": "Carregando" },
+      "value": $charging, "state": "ok" }
   ],
   "sums": [
     { "kind": "daily_energy", "id": "energy_today",
-      "label": { "en": "Energy today", "pt-BR": "Energia hoje" }, "power": "power" }
+      "label": { "en": "Energy today", "pt-BR": "Energia hoje" }, "power": "power" },
+    { "kind": "daily_time_above", "id": "over_limit_today",
+      "label": { "en": "Charging past the limit", "pt-BR": "Carregando acima do limite" },
+      "item": "percent", "limit": "limit", "while": "charging" }
   ]
 }
 EOF
@@ -324,20 +361,25 @@ gives it, then with a made-up battery:
 env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 ./battery </dev/null
 
 fake=$(mktemp -d)
-echo 12 >"$fake/capacity"
+echo 82 >"$fake/capacity"
 echo 2900000 >"$fake/power_now"
+echo 80 >"$fake/charge_control_end_threshold"
+echo 'Not charging' >"$fake/status"
 BATTERY_DIR=$fake ./battery
 ```
 
-Then let the agent read it, from directories of your own. It accepts your files because it runs as
-you; `umask 022` keeps your group from writing to them.
+Then let the agent read it, from directories of your own, and watch the sum: the made-up battery is
+above its limit, first resting, then charging. The agent accepts your files because it runs as you;
+`umask 022` keeps your group from writing to them. It gives a plugin a clean environment, so a small
+wrapper points this one at the made-up battery.
 
 ```sh
 umask 022
 try=$(mktemp -d)
 mkdir "$try/plugins.d" "$try/metrics.d" "$try/history"
-cp battery "$try/plugins.d/battery"
-chmod 755 "$try/plugins.d/battery"
+cp battery "$try/battery"
+printf '#!/bin/sh\nBATTERY_DIR=%s exec %s\n' "$fake" "$try/battery" >"$try/plugins.d/battery"
+chmod 755 "$try/battery" "$try/plugins.d/battery"
 cat >"$try/agent.toml" <<EOF
 [server]
 port = 8471
@@ -348,10 +390,19 @@ exec_dirs = ["$try/plugins.d"]
 metrics_dirs = ["$try/metrics.d"]
 EOF
 edgegauge serve --config "$try/agent.toml" &
-sleep 1
-curl -s http://127.0.0.1:8471/api/v1/status | jq .plugins
+over() {
+	curl -s http://127.0.0.1:8471/api/v1/status |
+		jq '.plugins[0].items[] | select(.id == "over_limit_today").value.number'
+}
+sleep 25
+over # 0.0: above the limit, but not charging
+echo Charging >"$fake/status"
+sleep 30
+over # 30.0: only the time spent charging
 kill %1
 ```
+
+The sum is `null` instead where the machine's clock is not synchronised.
 
 To try the file channel the same way, run your writer with its output pointed at
 `$try/metrics.d` (`METRICS_DIR=$try/metrics.d ./journal-report`).

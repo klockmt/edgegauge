@@ -106,3 +106,59 @@ fn checks_the_two_id_grammars() {
     assert!(!is_item_id("a-b"));
     assert!(!is_item_id(&"a".repeat(65)));
 }
+
+/// The sample report with `while` on its time above a limit.
+fn with_while(item: &str) -> String {
+    let limit = r#""limit": "charge_limit""#;
+    let text = REPORT.replacen(limit, &format!(r#"{limit}, "while": {item}"#), 1);
+    assert_ne!(text, REPORT);
+    text
+}
+
+#[test]
+fn takes_a_boolean_item_as_the_time_that_counts() {
+    let report = Report::parse(with_while(r#""charging""#).as_bytes()).unwrap();
+    let written = serde_json::to_value(&report).unwrap();
+    assert_eq!(written["sums"][1]["while"], "charging");
+    // Without it, a report reads and writes as before.
+    let plain = serde_json::to_value(self::report()).unwrap();
+    assert!(!plain["sums"][1].as_object().unwrap().contains_key("while"));
+    assert!(Report::parse(with_while("null").as_bytes()).is_ok());
+}
+
+#[test]
+fn accepts_a_while_item_that_cannot_be_read() {
+    assert!(Report::parse(with_while(r#""cycles""#).as_bytes()).is_ok());
+}
+
+#[test]
+fn refuses_a_while_that_names_no_boolean_item() {
+    for (item, wanted) in [
+        ("nothing", "expected an item id"),
+        ("power", "expected a boolean item"),
+        ("slot", "expected a boolean item"),
+        ("energy_today", "expected an item id"),
+    ] {
+        let text = with_while(&format!("{item:?}"));
+        let error = Report::parse(text.as_bytes()).unwrap_err().to_string();
+        let said = format!("sum \"above_limit_today\": while {item:?}: {wanted}");
+        assert_eq!(error, said);
+    }
+}
+
+#[test]
+fn takes_no_while_on_an_energy() {
+    let power = r#""power": "power""#;
+    let text = REPORT.replacen(power, &format!(r#"{power}, "while": "charging""#), 1);
+    let error = Report::parse(text.as_bytes()).unwrap_err().to_string();
+    assert!(error.contains("while"), "{error}");
+}
+
+#[test]
+fn accepts_the_complete_example_of_the_plugin_guide() {
+    let guide = include_str!("../../docs/PLUGINS.md");
+    let (_, rest) = guide.split_once("```json\n").expect("a JSON example");
+    let (example, _) = rest.split_once("```").expect("the example's end");
+    let report = Report::parse(example.as_bytes()).unwrap();
+    assert_eq!(report.sums.len(), 2);
+}

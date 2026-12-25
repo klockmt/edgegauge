@@ -168,7 +168,8 @@
         "pt-BR": "Acima do limite hoje"
       },
       "item": "battery_percent",
-      "limit": "charge_limit"
+      "limit": "charge_limit",
+      "while": "charging"
     }
   ]
 }

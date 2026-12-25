@@ -9,7 +9,7 @@
 //! | `disks.read_bytes_per_s:<mount>`, `disks.write_bytes_per_s:<mount>` | one disk |
 //! | `network.rx_bytes_per_s`, `network.tx_bytes_per_s` | the interface with the default route |
 //! | `temperatures.temperature_c:<name>` | one sensor |
-//! | `plugin.<plugin id>.<item id>` | a plugin's number item |
+//! | `plugin.<plugin id>.<item id>` | a plugin's number item, or a boolean one as 0 or 1 |
 
 use std::fmt;
 
@@ -224,16 +224,20 @@ fn sensor_point(sensor: &Temperature) -> Point {
     (id, sensor.temperature_c)
 }
 
+/// Booleans are kept as 0 and 1, so that a daily sum can ask what one was; a point's mean is then
+/// the share of the time it was true. Texts are not kept.
 fn plugin_points(plugin: &Plugin) -> impl Iterator<Item = Point> {
-    plugin.items.iter().filter_map(|item| match item.value {
-        Some(Value::Number { number, .. }) => {
-            let id = SeriesId::Plugin {
-                plugin: plugin.id.clone(),
-                item: item.id.clone(),
-            };
-            Some((id, Some(number)))
-        }
-        _ => None,
+    plugin.items.iter().filter_map(|item| {
+        let number = match item.value {
+            Some(Value::Number { number, .. }) => number,
+            Some(Value::Boolean { boolean }) => f64::from(u8::from(boolean)),
+            _ => return None,
+        };
+        let id = SeriesId::Plugin {
+            plugin: plugin.id.clone(),
+            item: item.id.clone(),
+        };
+        Some((id, Some(number)))
     })
 }
 
@@ -243,13 +247,13 @@ mod tests {
     use crate::api::{Interface, Item, Localized, State, Unit};
 
     fn number_plugin() -> Plugin {
-        let text = || "x".to_owned();
+        let label = || Localized {
+            en: "x".to_owned(),
+            pt_br: "x".to_owned(),
+        };
         let item = |id: &str, value| Item {
             id: id.to_owned(),
-            label: Localized {
-                en: text(),
-                pt_br: text(),
-            },
+            label: label(),
             value,
             state: State::Ok,
         };
@@ -264,7 +268,9 @@ mod tests {
             items: vec![
                 item("power", Some(number)),
                 item("charging", Some(Value::Boolean { boolean: true })),
+                item("resting", Some(Value::Boolean { boolean: false })),
                 item("cycles", None),
+                item("slot", Some(Value::Text { text: label() })),
             ],
         }
     }
@@ -287,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn records_disks_sensors_the_first_interface_and_plugin_numbers() {
+    fn records_disks_sensors_the_first_interface_and_plugin_figures() {
         let interface = |name: &str, rx| Interface {
             name: name.to_owned(),
             kind: None,
@@ -322,6 +328,8 @@ mod tests {
             "disks.write_bytes_per_s:/=2",
             "temperatures.temperature_c:battery=33",
             "plugin.phone.power=2.9",
+            "plugin.phone.charging=1",
+            "plugin.phone.resting=0",
         ];
         assert_eq!(ids, wanted);
     }

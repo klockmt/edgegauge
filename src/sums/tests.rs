@@ -82,6 +82,18 @@ fn above() -> Sum {
         label: label(),
         item: "charge".to_owned(),
         limit: "limit".to_owned(),
+        only_while: None,
+    }
+}
+
+/// As `above`, counting only while the plugin says it is charging.
+fn above_while_charging() -> Sum {
+    Sum::DailyTimeAbove {
+        id: "above_charging".to_owned(),
+        label: label(),
+        item: "charge".to_owned(),
+        limit: "limit".to_owned(),
+        only_while: Some("charging".to_owned()),
     }
 }
 
@@ -164,6 +176,50 @@ async fn times_an_item_above_its_limit() {
     assert_eq!(of_day(&samples, &above()).await, Some(20.0));
     assert_eq!(of_day(&samples[..1], &above()).await, Some(0.0));
     assert_eq!(of_day(&samples[4..], &above()).await, None);
+}
+
+/// A charge above its limit at `t`; `charging` is 0, 1 or unread.
+fn charge_at(t: i64, charging: Option<f64>) -> Sample {
+    let mut items = vec![("charge", 82.0), ("limit", 80.0)];
+    items.extend(charging.map(|flag| ("charging", flag)));
+    sample(t, &items)
+}
+
+#[tokio::test]
+async fn counts_only_the_moments_at_which_the_while_item_is_true() {
+    let flags = [Some(0.0), Some(1.0), Some(1.0), None, Some(0.0), Some(1.0)];
+    let samples: Vec<_> = (0..)
+        .zip(flags)
+        .map(|(i, f)| charge_at(i * 10, f))
+        .collect();
+    let sum = above_while_charging();
+    assert_eq!(of_day(&samples, &sum).await, Some(30.0));
+    // Known not to charge is zero seconds; never known is no figure at all.
+    assert_eq!(of_day(&samples[..1], &sum).await, Some(0.0));
+    assert_eq!(of_day(&samples[3..4], &sum).await, None);
+    // The same moments without `while` count every one of them.
+    assert_eq!(of_day(&samples, &above()).await, Some(60.0));
+}
+
+#[tokio::test]
+async fn follows_the_while_item_as_it_changes_and_reads_the_day_once() {
+    let mut history = FakeHistory::default();
+    let mut totals = Totals::default();
+    let sum = above_while_charging();
+    let steps = [
+        (Some(1.0), 10.0),
+        (Some(1.0), 20.0),
+        (Some(0.0), 20.0),
+        (None, 20.0),
+        (Some(1.0), 30.0),
+    ];
+    for (i, (flag, wanted)) in (0..).zip(steps) {
+        let next = charge_at(i * 10, flag);
+        let total = step(&mut totals, &mut history, &next, &sum).await;
+        assert_eq!(total, Some(wanted), "sample {i}");
+    }
+    // One read for each of the three series the sum compares.
+    assert_eq!(history.reads(), 3);
 }
 
 #[tokio::test]
@@ -250,9 +306,17 @@ fn recomputed(history: &FakeHistory, sum: &Sum, now: i64) -> Option<f64> {
         history.samples(&id, start, now + 1)
     };
     let by_time = |item: &str| day(item).into_iter().collect::<BTreeMap<_, _>>();
-    let (values, limits) = match sum {
-        Sum::DailyEnergy { power, .. } => (day(power), None),
-        Sum::DailyTimeAbove { item, limit, .. } => (day(item), Some(by_time(limit))),
+    let (values, limits, flags) = match sum {
+        Sum::DailyEnergy { power, .. } => (day(power), None, None),
+        Sum::DailyTimeAbove {
+            item,
+            limit,
+            only_while,
+            ..
+        } => {
+            let flags = only_while.as_ref().map(|flag| by_time(flag));
+            (day(item), Some(by_time(limit)), flags)
+        }
     };
     let mut total = None;
     for (i, &(time, value)) in values.iter().enumerate() {
@@ -264,6 +328,12 @@ fn recomputed(history: &FakeHistory, sum: &Sum, now: i64) -> Option<f64> {
                 .get(&time)
                 .map(|&limit| if value > limit { 1.0 } else { 0.0 }),
         };
+        let rate = match &flags {
+            None => rate,
+            Some(flags) => flags
+                .get(&time)
+                .and_then(|&flag| rate.map(|r| if flag == 1.0 { r } else { 0.0 })),
+        };
         total = rate.map(|r| total.unwrap_or(0.0) + r * held).or(total);
     }
     match sum {
@@ -273,15 +343,20 @@ fn recomputed(history: &FakeHistory, sum: &Sum, now: i64) -> Option<f64> {
 }
 
 /// The same seed gives the same day.
-struct Dice(u64);
+struct Dice {
+    state: u64,
+    charging: bool,
+    /// While set, the charging item cannot be read at all.
+    mute: bool,
+}
 
 impl Dice {
     fn below(&mut self, limit: u64) -> i64 {
-        self.0 = self
-            .0
+        self.state = self
+            .state
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1);
-        ((self.0 >> 33) % limit) as i64
+        ((self.state >> 33) % limit) as i64
     }
 
     fn one_in(&mut self, chances: u64) -> bool {
@@ -309,6 +384,12 @@ impl Dice {
         if !self.one_in(20) {
             items.push(("limit", 80.0));
         }
+        // Charging holds for a while, then turns; now and then it is unread for a long stretch.
+        self.charging ^= self.one_in(30);
+        self.mute ^= self.one_in(if self.mute { 60 } else { 150 });
+        if !self.mute && !self.one_in(20) {
+            items.push(("charging", f64::from(u8::from(self.charging))));
+        }
         let mut made = sample(after, &items);
         if self.one_in(40) {
             made.clock_synchronised = Some(false);
@@ -319,7 +400,11 @@ impl Dice {
 
 /// Runs a random day, over a midnight, with restarts and samples that fail to be recorded.
 async fn random_day(seed: u64, sorted: bool) {
-    let mut dice = Dice(seed);
+    let mut dice = Dice {
+        state: seed,
+        charging: false,
+        mute: seed.is_multiple_of(2),
+    };
     let mut history = FakeHistory {
         sorted,
         ..FakeHistory::default()
@@ -337,7 +422,7 @@ async fn random_day(seed: u64, sorted: bool) {
             history.append(&next);
         }
         totals.follow(&next, recorded);
-        for sum in [energy("w"), above()] {
+        for sum in [energy("w"), above(), above_while_charging()] {
             if next.clock_synchronised == Some(true) {
                 let running = number(&mut totals, &history, &sum, next.unix_s).await;
                 let wanted = recomputed(&history, &sum, next.unix_s);
