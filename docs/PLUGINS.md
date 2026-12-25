@@ -306,8 +306,10 @@ The plugin stays in the answer, with no items and the reason in `failure`:
 - Two plugins with one id: the first in order is shown, the other is left out and logged.
 - A plugin that leaves the directory disappears from the answer.
 
-The log has one line when a trouble starts and one when it ends, not one per sample:
-`plugin_failed`, `plugin_refused`, `plugin_duplicate`, then `plugin_recovered`.
+The log has one line when a plugin's trouble starts, not one per sample (`plugin_failed`,
+`plugin_refused` or `plugin_duplicate`), and one when that plugin works again
+(`plugin_recovered`). A plugin or a refused directory that is removed or set right simply stops
+being mentioned.
 
 ```sh
 journalctl -u edgegauge | grep plugin_
