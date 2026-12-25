@@ -42,3 +42,4 @@ All notable changes to this project are written here, in the form of
 - The page: whether all is well as a sentence, the problems, CPU, memory, network, disk and temperature with charts of the history, and details on demand. English and Portuguese, dark or light, made for a phone.
 - Speeds on the page take the unit that fits them, from kbit/s and kB/s, and keep it until they change by size.
 - The temperatures on the page show the hottest sensor of each kind; the other sensors are folded.
+- The demo has a disk history, so it shows the disk chart.

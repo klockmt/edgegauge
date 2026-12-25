@@ -203,6 +203,12 @@ mod tests {
                 ),
                 ("network.rx_bytes_per_s", interface.rx_bytes_per_s),
                 ("network.tx_bytes_per_s", interface.tx_bytes_per_s),
+                (
+                    "disks.used_bytes:/",
+                    status.disks.as_ref().unwrap()[0]
+                        .used_bytes
+                        .map(|b| b as f64),
+                ),
             ];
             for (id, figure) in figures {
                 for period in Period::ALL {
@@ -245,7 +251,7 @@ mod tests {
         assert!((problem.time.unix_s - Moment::now().unix_s()).abs() <= 1);
         let capabilities = demo("attention").capabilities().await;
         assert!(capabilities.containers);
-        assert_eq!(capabilities.series.len(), 5);
+        assert_eq!(capabilities.series.len(), 6);
     }
 
     #[test]
