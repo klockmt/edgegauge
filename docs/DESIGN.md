@@ -43,6 +43,8 @@ Until v0.3 each machine has its own page. x86 and other distros are listed as su
 | Live updates | The page polls every 1 s while it is visible; these extra readings do not go into the history | Already proven on the phone; SSE can be added later as a MINOR change |
 | History | A local file of at most 1 GB, written in blocks every 5 minutes; at the limit the oldest data goes first. The limit is set in the agent's configuration file | Few flash writes; a power cut loses at most 5 minutes. Estimate, not measured: about 200 MB in the first year for 150 figures |
 | Where it is stored | `StateDirectory=edgegauge`, in `/var` | Works with `DynamicUser`: systemd keeps the directory and gives it to the service's user at each start. `/usr` stays immutable, and the file survives an image update |
+| Samples before the clock is right | Shown on the page, never written to the history until the clock is synchronised | The phone starts with a wrong date until the network sets it; wrong times would corrupt the levels |
+| History from a newer version | Never changed: the older agent leaves the file alone and starts another one | The phone's image can roll back by itself, and a rollback must not cost the history |
 | State of an item | The agent, not the page, decides ok / attention / problem | Page, hub and alerts always agree |
 
 History levels:
@@ -63,7 +65,7 @@ Minimum and maximum are kept so that a mean does not hide a peak.
 | Channels | Two channels, one format (`edgegauge.plugin/v1`, JSON Schema): exec plugins that print JSON (timeout, stdout cap, clean env, nothing from requests), and `/run/edgegauge/metrics.d/*.json` files written atomically by privileged units, each with a `ttl_s` | Language-agnostic, kept in another repo; root writes, the agent only reads |
 | State | Each plugin gives the state (ok / attention / problem) of its own items | Only the plugin knows the device's limits |
 | Phone's plugin | Rust, in the `hanoip-mainline-server` repo: battery, power, charge limit, boot slot, watchdog | Device code stays with the device. The six other Python programs there are ported later (its issue #62) |
-| Day energy, time above the charge limit | Computed by the agent from the history, not by the plugin | The plugin keeps no state of its own |
+| Day energy, time above the charge limit | Computed by the agent from the history. The plugin declares, in the plugin format, which of its figures to add up and how | The plugin keeps no state of its own, and the agent needs to know nothing about batteries |
 | AdGuard | A plugin, later | Its login never enters the core |
 
 ### API and page
@@ -135,10 +137,8 @@ Starting thresholds:
 For v0.1:
 
 - The look of the page: five mockups are being compared.
-- How the agent, which knows nothing about batteries, learns what to add up for day energy and time above the limit.
-  The plugin format probably needs a way to declare it, and the charge limit must be in the history too.
-- What an older agent does with a history file written by a newer one. The phone's image can roll back by itself.
-- Samples taken before the clock is right: the phone starts with a wrong date until the network sets it.
+- The exact form in which a plugin declares what to add up.
+- Whether the two files of a rollback both count towards the 1 GB, and what happens to them after the next update.
 - Temperature limits on machines without a plugin: the core reads the sensors, but only the phone has limits today.
 - Which services are essential, and where that and the thresholds are set.
 
