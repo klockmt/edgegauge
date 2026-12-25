@@ -7,9 +7,15 @@
 //!   collector for the 10 s samples and another for the page's 1 s polls.
 //! - The future must be `Send`, and the call must end well within the sample interval.
 
+mod cpu;
+mod files;
+#[cfg(test)]
+mod testing;
+
 use std::path::{Path, PathBuf};
 
 use crate::api::{Container, Cpu, Disk, Interface, Machine, Memory, Process, Temperature};
+use cpu::CpuSampler;
 
 /// What one reading of the machine holds: the parts of `api::Status` that come from the system.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -30,6 +36,7 @@ pub struct Reading {
 #[derive(Debug)]
 pub struct Collector {
     root: PathBuf,
+    cpu: CpuSampler,
 }
 
 impl Collector {
@@ -37,6 +44,7 @@ impl Collector {
     pub fn new(root: &Path) -> Collector {
         Collector {
             root: root.to_owned(),
+            cpu: CpuSampler::default(),
         }
     }
 
@@ -46,7 +54,10 @@ impl Collector {
 
     /// Reads the machine once.
     pub async fn read(&mut self) -> Reading {
-        Reading::default()
+        Reading {
+            cpu: self.cpu.read(&self.root),
+            ..Reading::default()
+        }
     }
 }
 
@@ -55,9 +66,17 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn reads_nothing_yet_from_its_root() {
+    async fn reads_nothing_from_a_missing_root() {
         let mut collector = Collector::new(Path::new("/nowhere"));
         assert_eq!(collector.root(), Path::new("/nowhere"));
         assert_eq!(collector.read().await, Reading::default());
+    }
+
+    #[tokio::test]
+    async fn reads_the_parts_below_its_root() {
+        let tree = testing::Tree::new();
+        tree.file("proc/loadavg", "1.00 2.00 3.00 1/2 3\n");
+        let reading = Collector::new(tree.root()).read().await;
+        assert_eq!(reading.cpu.load_15m, Some(3.0));
     }
 }
