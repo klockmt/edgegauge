@@ -1,18 +1,19 @@
 # edgegauge
 
-Read-only monitoring for edge servers, from phones to x86 boxes, over Tailscale.
+Read-only monitoring for edge servers, starting with a phone and a cloud ARM VM, over Tailscale.
 
 Status: design only, no code yet. The decisions so far are in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## What it will be
 
-- **Agent**: one static Rust binary per server (ARM64 or x86_64, phone or desktop). It reads the machine, serves a
-  versioned JSON API and the web page, and never changes anything on the host.
+- **Agent**: one static Rust binary per server. It reads the machine, keeps a local history of limited size, serves a
+  versioned JSON API and the web page, and never changes the host's settings or services. ARM64 comes first; x86_64 and
+  other distros are listed as supported only once tested.
 - **Web page**: embedded in the agent, so agent and page always ship as one version.
 - **Plugins**: device-specific figures (a phone's battery and charge limit, an A/B boot slot, a watchdog) come from
   plugins kept in the device's own project, in any language, through one versioned JSON format.
-- **Hub** (later, once there is more than one device): pulls every agent's API, keeps the history and serves the same
-  page for all devices.
+- **Hub** (v0.3): pulls every agent's API, keeps the long history, serves one page for all devices and sends alerts. Its
+  history limit is the only setting that can be changed from a page.
 
 Access is over the tailnet only.
 
