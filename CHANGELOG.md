@@ -29,3 +29,4 @@ All notable changes to this project are written here, in the form of
 - Temperatures of the thermal zones and hwmon sensors, and the CPU's temperature.
 - Mounted disks, one per device, with the size as `df` counts it and the read and write speed;
   full read-only images are left out.
+- Physical network interfaces and their speed, the one with the default route first.

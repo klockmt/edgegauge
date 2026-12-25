@@ -14,6 +14,7 @@ mod filesystems;
 mod machine;
 mod memory;
 mod mounts;
+mod network;
 mod rates;
 mod temperatures;
 #[cfg(test)]
@@ -25,6 +26,7 @@ use crate::api::{Container, Cpu, Disk, Interface, Machine, Memory, Process, Temp
 use cpu::CpuSampler;
 use disks::DiskReader;
 use filesystems::{Filesystems, Statvfs};
+use network::NetworkReader;
 use rates::{Monotonic, Stopwatch};
 
 /// What one reading of the machine holds: the parts of `api::Status` that come from the system.
@@ -50,6 +52,7 @@ pub struct Collector {
     filesystems: Box<dyn Filesystems>,
     cpu: CpuSampler,
     disks: DiskReader,
+    network: NetworkReader,
 }
 
 impl Collector {
@@ -63,6 +66,7 @@ impl Collector {
             }),
             cpu: CpuSampler::default(),
             disks: DiskReader::default(),
+            network: NetworkReader::default(),
         }
     }
 
@@ -81,6 +85,7 @@ impl Collector {
             cpu,
             memory: memory::read(&self.root),
             disks: self.disks.read(&self.root, &*self.filesystems, now),
+            network: self.network.read(&self.root, now),
             temperatures,
             ..Reading::default()
         }
