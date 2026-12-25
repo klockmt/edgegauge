@@ -16,6 +16,8 @@ use std::fmt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::api::{Core, Disk, Plugin, Temperature, Value};
+use crate::collect::Reading;
 use crate::plugin_format::{is_item_id, is_plugin_id};
 
 /// The id of one series, sent and received as its text.
@@ -156,9 +158,170 @@ impl From<SeriesId> for String {
     }
 }
 
+type Point = (SeriesId, Option<f64>);
+
+/// What the history records of one sample: every figure above that could be read.
+pub fn points(reading: &Reading, plugins: &[Plugin]) -> Vec<(SeriesId, f64)> {
+    let mut all = machine_points(reading);
+    all.extend(reading.cpu.cores.iter().flatten().flat_map(core_points));
+    all.extend(reading.disks.iter().flatten().flat_map(disk_points));
+    all.extend(reading.temperatures.iter().flatten().map(sensor_point));
+    all.extend(plugins.iter().flat_map(plugin_points));
+    let read = |(id, value): Point| value.filter(|v| v.is_finite()).map(|v| (id, v));
+    all.into_iter().filter_map(read).collect()
+}
+
+fn machine_points(reading: &Reading) -> Vec<Point> {
+    let bytes = |figure: Option<u64>| figure.map(|b| b as f64);
+    let (cpu, memory) = (&reading.cpu, &reading.memory);
+    let first = reading.network.iter().flatten().next();
+    vec![
+        (SeriesId::CpuUsagePct, cpu.usage_pct),
+        (SeriesId::CpuTemperatureC, cpu.temperature_c),
+        (SeriesId::CpuLoad1m, cpu.load_1m),
+        (SeriesId::MemoryUsedBytes, bytes(memory.used_bytes)),
+        (
+            SeriesId::MemoryAvailableBytes,
+            bytes(memory.available_bytes),
+        ),
+        (SeriesId::SwapUsedBytes, bytes(memory.swap_used_bytes)),
+        (
+            SeriesId::NetworkRxBytesPerS,
+            first.and_then(|i| i.rx_bytes_per_s),
+        ),
+        (
+            SeriesId::NetworkTxBytesPerS,
+            first.and_then(|i| i.tx_bytes_per_s),
+        ),
+    ]
+}
+
+fn core_points(core: &Core) -> [Point; 2] {
+    [
+        (SeriesId::CoreUsagePct(core.index), core.usage_pct),
+        (SeriesId::CoreFrequencyMhz(core.index), core.frequency_mhz),
+    ]
+}
+
+fn disk_points(disk: &Disk) -> [Point; 3] {
+    let mount = || disk.mount.clone();
+    let used = disk.used_bytes.map(|b| b as f64);
+    [
+        (SeriesId::DiskUsedBytes(mount()), used),
+        (SeriesId::DiskReadBytesPerS(mount()), disk.read_bytes_per_s),
+        (
+            SeriesId::DiskWriteBytesPerS(mount()),
+            disk.write_bytes_per_s,
+        ),
+    ]
+}
+
+fn sensor_point(sensor: &Temperature) -> Point {
+    let id = SeriesId::TemperatureC(sensor.name.clone());
+    (id, sensor.temperature_c)
+}
+
+fn plugin_points(plugin: &Plugin) -> impl Iterator<Item = Point> {
+    plugin.items.iter().filter_map(|item| match item.value {
+        Some(Value::Number { number, .. }) => {
+            let id = SeriesId::Plugin {
+                plugin: plugin.id.clone(),
+                item: item.id.clone(),
+            };
+            Some((id, Some(number)))
+        }
+        _ => None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::{Interface, Item, Localized, State, Unit};
+
+    fn number_plugin() -> Plugin {
+        let text = || "x".to_owned();
+        let item = |id: &str, value| Item {
+            id: id.to_owned(),
+            label: Localized {
+                en: text(),
+                pt_br: text(),
+            },
+            value,
+            state: State::Ok,
+        };
+        let number = Value::Number {
+            number: 2.9,
+            unit: Unit::W,
+        };
+        Plugin {
+            id: "phone".to_owned(),
+            title: None,
+            failure: None,
+            items: vec![
+                item("power", Some(number)),
+                item("charging", Some(Value::Boolean { boolean: true })),
+                item("cycles", None),
+            ],
+        }
+    }
+
+    #[test]
+    fn records_only_what_was_read() {
+        assert!(points(&Reading::default(), &[]).is_empty());
+        let mut reading = Reading::default();
+        reading.memory.used_bytes = Some(1024);
+        reading.cpu.cores = Some(vec![Core {
+            index: 3,
+            usage_pct: Some(5.0),
+            frequency_mhz: None,
+        }]);
+        let wanted = [
+            (SeriesId::MemoryUsedBytes, 1024.0),
+            (SeriesId::CoreUsagePct(3), 5.0),
+        ];
+        assert_eq!(points(&reading, &[]), wanted);
+    }
+
+    #[test]
+    fn records_disks_sensors_the_first_interface_and_plugin_numbers() {
+        let interface = |name: &str, rx| Interface {
+            name: name.to_owned(),
+            kind: None,
+            rx_bytes_per_s: Some(rx),
+            tx_bytes_per_s: None,
+        };
+        let reading = Reading {
+            network: Some(vec![interface("eth0", 1.0), interface("wlan0", 9.0)]),
+            disks: Some(vec![Disk {
+                mount: "/".to_owned(),
+                total_bytes: Some(10),
+                used_bytes: Some(4),
+                available_bytes: None,
+                used_pct: None,
+                read_bytes_per_s: None,
+                write_bytes_per_s: Some(2.0),
+            }]),
+            temperatures: Some(vec![Temperature {
+                name: "battery".to_owned(),
+                kind: crate::api::SensorKind::Battery,
+                temperature_c: Some(33.0),
+            }]),
+            ..Reading::default()
+        };
+        let ids: Vec<String> = points(&reading, &[number_plugin()])
+            .into_iter()
+            .map(|(id, value)| format!("{id}={value}"))
+            .collect();
+        let wanted = [
+            "network.rx_bytes_per_s=1",
+            "disks.used_bytes:/=4",
+            "disks.write_bytes_per_s:/=2",
+            "temperatures.temperature_c:battery=33",
+            "plugin.phone.power=2.9",
+        ];
+        assert_eq!(ids, wanted);
+    }
 
     #[test]
     fn reads_back_every_id_it_writes() {
