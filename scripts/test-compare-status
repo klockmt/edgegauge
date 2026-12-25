@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Tests tests/service/compare_status.py, which scripts/test-service relies on to say that no
+# figure went missing in the sandbox.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+base='{"time":{"unix_s":1},"cpu":{"load":1.5},"memory":{"total_bytes":10},
+"disks":[{"mount":"/","total_bytes":5,"used_bytes":1}],"failed_services":["a","b"],
+"processes":[{"pid":1,"user":"root"},{"pid":2,"user":"bob"}]}'
+
+# expect <name> <jq filter on the inside answer> <wanted exit status>
+expect() {
+	local status=0
+	jq "$2" <<<"$base" >"$work/inside.json"
+	python3 -I "$here/../tests/service/compare_status.py" "$work/inside.json" "$work/outside.json" \
+		>"$work/out" || status=$?
+	[ "$status" = "$3" ] && return 0
+	echo "test-compare-status: $1: exit $status, wanted $3" >&2
+	cat "$work/out" >&2
+	exit 1
+}
+
+jq . <<<"$base" >"$work/outside.json"
+expect same . 0
+expect moving_numbers '.time.unix_s=9 | .cpu.load=7 | .disks[0].used_bytes=2' 0
+expect order_of_names '.failed_services |= reverse' 0
+expect other_process '.processes[1].pid=3' 0
+expect null_figure '.cpu.load=null' 1
+expect missing_field 'del(.cpu.load)' 1
+expect lost_disk '.disks=[]' 1
+expect other_size '.memory.total_bytes=11' 1
+expect other_user '.processes[1].user="nobody"' 1
+expect fewer_processes 'del(.processes[1])' 1
+expect lost_unit '.failed_services=["a"]' 1
+echo 'test-compare-status: ok'

@@ -1,0 +1,8 @@
+# The phone's kind of system: Alpine's musl and busybox with postmarketOS's systemd.
+FROM docker.io/library/alpine:edge
+ARG PMOS=https://mirror.postmarketos.org/postmarketos
+# The keys come from the repository itself, over HTTPS: good enough for a test image.
+RUN apk add --no-cache --allow-untrusted --repository "$PMOS/main" postmarketos-keys \
+    && cp -n /usr/share/apk/keys/*.pub /usr/lib/apk/keys/*.pub /etc/apk/keys/ 2>/dev/null; \
+    sed -i "1i $PMOS/extra-repos/systemd/main" /etc/apk/repositories \
+    && apk add --no-cache --upgrade systemd dbus iproute2 curl tzdata

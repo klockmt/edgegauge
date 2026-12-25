@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+# Alpine keeps mv in /bin, which its services' PATH does not hold.
+PATH=/usr/bin:/bin
+umask 022
+dir=/run/edgegauge/metrics.d
+printf '{"schema":"edgegauge.plugin/v1","id":"%s","title":{"en":"Report","pt-BR":"Relatorio"},"ttl_s":3600,"items":[]}\n' \
+	"${1:-report}" >"$dir/.${1:-report}"
+mv "$dir/.${1:-report}" "$dir/${1:-report}.json"
