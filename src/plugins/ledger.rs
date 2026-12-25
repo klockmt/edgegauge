@@ -4,6 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use tokio::process::Child;
+
 use super::{Collected, Failed, Ran};
 use crate::api::PluginFailure;
 use crate::log;
@@ -13,6 +15,9 @@ const FAILED: &str = "plugin_failed";
 const REFUSED: &str = "plugin_refused";
 const DUPLICATE: &str = "plugin_duplicate";
 const RECOVERED: &str = "plugin_recovered";
+
+/// Enough for the reason and the start of stderr.
+const LOG_CHARS: usize = 300;
 
 /// The event and what to say about it.
 type Trouble = (&'static str, String);
@@ -39,6 +44,8 @@ struct Known {
     id: Option<String>,
     /// The event last logged, while it lasts.
     trouble: Option<&'static str>,
+    /// A run that did not end: no other is started meanwhile.
+    stuck: Option<Child>,
 }
 
 #[derive(Debug, Default)]
@@ -47,6 +54,24 @@ pub(super) struct Ledger {
 }
 
 impl Ledger {
+    pub fn hold(&mut self, path: &Path, stuck: Option<Child>) {
+        if stuck.is_some() {
+            self.known.entry(path.to_owned()).or_default().stuck = stuck;
+        }
+    }
+
+    pub fn still_running(&mut self, path: &Path) -> bool {
+        let Some(known) = self.known.get_mut(path) else {
+            return false;
+        };
+        let child = known.stuck.as_mut();
+        let running = child.is_some_and(|child| matches!(child.try_wait(), Ok(None)));
+        if !running {
+            known.stuck = None;
+        }
+        running
+    }
+
     /// The answer for one sample, in the order given. The first file to claim an id keeps it.
     pub fn settle(&mut self, outcomes: Vec<(PathBuf, Ran)>) -> (Vec<Collected>, Vec<Line>) {
         let present: BTreeSet<&PathBuf> = outcomes.iter().map(|(path, _)| path).collect();
@@ -129,9 +154,16 @@ impl Known {
         if self.trouble.replace(event) == Some(event) {
             return None;
         }
-        let detail = format!("{path}: {why}");
+        let detail = format!("{path}: {}", one_line(&why));
         Some(Line { event, detail })
     }
+}
+
+/// A plugin chooses part of what is logged about it, so it is flattened and cut.
+fn one_line(text: &str) -> String {
+    let breaks = |c: char| c.is_whitespace() || c.is_control();
+    let words: Vec<&str> = text.split(breaks).filter(|word| !word.is_empty()).collect();
+    words.join(" ").chars().take(LOG_CHARS).collect()
 }
 
 /// The id of a plugin that never reported one: its file name without extension, in the letters

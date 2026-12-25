@@ -106,6 +106,17 @@ fn a_file_removed_while_listing_says_nothing() {
 }
 
 #[test]
+fn logs_one_short_line_whatever_the_plugin_printed() {
+    let why = format!("no\nbattery\u{1b}[31m\t{}", "x".repeat(1000));
+    let mut ledger = Ledger::default();
+    let ran = Ran::failed(PluginFailure::ExitStatus, why);
+    let (_, lines) = ledger.settle(vec![("/p/a".into(), ran)]);
+    let detail = &lines[0].detail;
+    assert!(detail.starts_with("/p/a: no battery [31m xxx"), "{detail}");
+    assert_eq!(detail.chars().count(), "/p/a: ".len() + LOG_CHARS);
+}
+
+#[test]
 fn makes_an_id_of_any_file_name() {
     let long = "a".repeat(80);
     for (name, id) in [

@@ -40,11 +40,30 @@ pub(super) struct Refusal {
     pub why: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Channel {
+    Exec,
+    Metrics,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Source {
+    pub path: PathBuf,
+    pub channel: Channel,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Found {
-    /// The files to read, in a stable order: the directories as configured, names sorted.
-    pub files: Vec<PathBuf>,
+    /// In a stable order: exec before `metrics.d`, the directories as configured, names sorted.
+    pub sources: Vec<Source>,
     pub refused: Vec<Refusal>,
+}
+
+impl Found {
+    fn refuse(&mut self, path: &Path, why: String) {
+        let path = path.to_owned();
+        self.refused.push(Refusal { path, why });
+    }
 }
 
 /// The user the agent runs as; root when `/proc` does not say, which only narrows what is accepted.
@@ -54,41 +73,37 @@ pub(super) fn agent_uid() -> u32 {
 
 pub(super) fn find(settings: &PluginSettings, agent_uid: u32) -> Found {
     let mut found = Found::default();
-    for dir in &settings.metrics_dirs {
-        list(dir, agent_uid, &mut found);
+    let exec = settings.exec_dirs.iter().map(|dir| (dir, Channel::Exec));
+    let metrics = settings.metrics_dirs.iter();
+    for (dir, channel) in exec.chain(metrics.map(|dir| (dir, Channel::Metrics))) {
+        list(dir, channel, agent_uid, &mut found);
     }
     limit(&mut found);
     found
 }
 
 fn limit(found: &mut Found) {
-    if let Some(path) = found.files.get(MAX_PLUGINS) {
+    if let Some(Source { path, .. }) = found.sources.get(MAX_PLUGINS) {
         let why = format!("more than {MAX_PLUGINS} plugins: this one and the next are ignored");
-        found.refused.push(Refusal {
-            path: path.clone(),
-            why,
-        });
-        found.files.truncate(MAX_PLUGINS);
+        found.refuse(&path.clone(), why);
+        found.sources.truncate(MAX_PLUGINS);
     }
 }
 
-fn list(dir: &Path, agent_uid: u32, found: &mut Found) {
+fn list(dir: &Path, channel: Channel, agent_uid: u32, found: &mut Found) {
     let names = match names(dir, agent_uid) {
         Ok(names) => names,
-        Err(why) => {
-            found.refused.extend(why.map(|why| Refusal {
-                path: dir.to_owned(),
-                why,
-            }));
-            return;
-        }
+        Err(Some(why)) => return found.refuse(dir, why),
+        Err(None) => return,
     };
-    let mut seen: BTreeSet<PathBuf> = found.files.iter().cloned().collect();
+    let mut seen: BTreeSet<PathBuf> = found.sources.iter().map(|s| s.path.clone()).collect();
     for path in names.iter().map(|name| dir.join(name)) {
-        match consider(&path, agent_uid) {
-            Ok(true) if seen.insert(path.clone()) => found.files.push(path),
+        match consider(&path, channel, agent_uid) {
+            Ok(true) if seen.insert(path.clone()) => {
+                found.sources.push(Source { path, channel });
+            }
             Ok(_) => {}
-            Err(why) => found.refused.push(Refusal { path, why }),
+            Err(why) => found.refuse(&path, why),
         }
     }
 }
@@ -109,12 +124,35 @@ fn missing(error: &io::Error) -> Option<String> {
     (error.kind() != ErrorKind::NotFound).then(|| format!("cannot read the directory: {error}"))
 }
 
-/// Whether the entry is a plugin's file. The file itself is checked once it is open.
-fn consider(path: &Path, agent_uid: u32) -> Result<bool, String> {
+/// Whether the entry is a plugin's file; `Err`: it would be, but cannot be trusted.
+fn consider(path: &Path, channel: Channel, agent_uid: u32) -> Result<bool, String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    if is_leftover(&name) || !name.ends_with(".json") {
+    if is_leftover(&name) {
         return Ok(false);
     }
+    match channel {
+        Channel::Exec => program(path, agent_uid),
+        // The file itself is checked once it is open.
+        Channel::Metrics if name.ends_with(".json") => check_link(path, agent_uid).map(|()| true),
+        Channel::Metrics => Ok(false),
+    }
+}
+
+/// Subdirectories and files without an execute bit are not plugins.
+fn program(path: &Path, agent_uid: u32) -> Result<bool, String> {
+    // A link to nothing is reported as such.
+    let unseen = |e| check_link(path, agent_uid).and(Err(format!("cannot look at it: {e}")));
+    let metadata = fs::metadata(path).or_else(unseen)?;
+    if metadata.is_dir() {
+        return Ok(false);
+    }
+    if !metadata.is_file() {
+        return Err("not a regular file".to_owned());
+    }
+    if metadata.mode() & 0o111 == 0 {
+        return Ok(false);
+    }
+    trust(&metadata, agent_uid)?;
     check_link(path, agent_uid)?;
     Ok(true)
 }

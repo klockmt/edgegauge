@@ -10,6 +10,7 @@
 //! - Ids are unique in the answer, and the order stays the same from call to call.
 //! - The future must be `Send`.
 
+mod exec;
 mod file;
 mod ledger;
 mod sources;
@@ -17,15 +18,33 @@ mod sources;
 mod testing;
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
+
+use tokio::task::JoinSet;
 
 use crate::api::PluginFailure;
 use crate::config::PluginSettings;
 use crate::plugin_format::Report;
 use ledger::{Ledger, Line};
+use sources::{Channel, Source};
 
-/// The most one report may weigh.
-const MAX_BYTES: usize = 64 * 1024;
+/// Exec plugins run together, so a sample waits at most `timeout` and `grace` for all of them:
+/// well within the 10 s between samples.
+const LIMITS: Limits = Limits {
+    timeout: Duration::from_secs(3),
+    grace: Duration::from_secs(1),
+    max_bytes: 64 * 1024,
+};
+
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    /// How long an exec plugin may run.
+    timeout: Duration,
+    /// How long a killed one may take to end.
+    grace: Duration,
+    /// The most one report may weigh, printed or in a file.
+    max_bytes: usize,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Collected {
@@ -58,6 +77,14 @@ impl Failed {
 
     fn of(mut self, report: &Report) -> Failed {
         self.id = Some(report.id.clone());
+        self
+    }
+
+    fn with_stderr(mut self, errors: &[u8]) -> Failed {
+        if !errors.is_empty() {
+            let errors = String::from_utf8_lossy(errors);
+            self.why = format!("{}; stderr: {errors}", self.why);
+        }
         self
     }
 }
@@ -95,6 +122,7 @@ impl Ran {
 pub struct Plugins {
     settings: PluginSettings,
     agent_uid: u32,
+    limits: Limits,
     ledger: Ledger,
 }
 
@@ -103,6 +131,7 @@ impl Plugins {
         Plugins {
             settings: settings.clone(),
             agent_uid: sources::agent_uid(),
+            limits: LIMITS,
             ledger: Ledger::default(),
         }
     }
@@ -117,18 +146,47 @@ impl Plugins {
     /// One sample, with the log lines it gives.
     async fn round(&mut self, now: SystemTime) -> (Vec<Collected>, Vec<Line>) {
         let found = sources::find(&self.settings, self.agent_uid);
-        let read = |path: &Path| file::read(path, now, self.agent_uid, MAX_BYTES);
-        let mut outcomes: Vec<(PathBuf, Ran)> = found
-            .files
-            .into_iter()
-            .map(|path| {
-                let ran = read(&path);
-                (path, ran)
-            })
-            .collect();
+        let mut outcomes = self.run_all(found.sources, now).await;
         let refused = found.refused.into_iter();
         outcomes.extend(refused.map(|r| (r.path, Ran::Refused(r.why))));
         self.ledger.settle(outcomes)
+    }
+
+    /// Reads the files and runs the programs, all at once; the answers keep the sources' order.
+    async fn run_all(&mut self, sources: Vec<Source>, now: SystemTime) -> Vec<(PathBuf, Ran)> {
+        let mut running = JoinSet::new();
+        let mut outcomes = Vec::new();
+        for Source { path, channel } in sources {
+            let ran = match channel {
+                Channel::Exec => self.start(&path, outcomes.len(), &mut running),
+                Channel::Metrics => file::read(&path, now, self.agent_uid, self.limits.max_bytes),
+            };
+            outcomes.push((path, ran));
+        }
+        while let Some(joined) = running.join_next().await {
+            if let Ok((index, run)) = joined {
+                let (path, ran): &mut (PathBuf, Ran) = &mut outcomes[index];
+                self.ledger.hold(path, run.stuck);
+                *ran = Ran::Reported(run.report);
+            }
+        }
+        outcomes
+    }
+
+    /// Starts a run that will replace what is returned here at `index`.
+    fn start(
+        &mut self,
+        path: &Path,
+        index: usize,
+        running: &mut JoinSet<(usize, exec::Run)>,
+    ) -> Ran {
+        if self.ledger.still_running(path) {
+            let why = "its last run has not ended, though killed".to_owned();
+            return Ran::failed(PluginFailure::Timeout, why);
+        }
+        let (program, limits) = (path.to_owned(), self.limits);
+        running.spawn(async move { (index, exec::run(program, limits).await) });
+        Ran::failed(PluginFailure::ExitStatus, "the run was lost".to_owned())
     }
 }
 

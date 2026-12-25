@@ -6,6 +6,7 @@ use std::sync::mpsc;
 use super::*;
 use crate::plugins::sources::agent_uid;
 use crate::plugins::testing::{chmod, dir, metrics, report};
+use crate::testing::TempDir;
 
 const CAP: usize = 4096;
 
@@ -147,24 +148,27 @@ fn a_removed_file_is_gone() {
     assert!(matches!(read_now(&dir.path().join("a.json")), Ran::Gone));
 }
 
+/// Replaces `path` atomically with one text after the other until told to stop.
+fn keep_replacing(dir: &TempDir, path: &Path, texts: [&str; 2], stop: &AtomicBool) {
+    for text in texts.iter().cycle() {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        fs::rename(metrics(dir, ".a.json.tmp", text), path).unwrap();
+    }
+}
+
 #[test]
 fn reads_one_whole_version_of_a_file_being_replaced() {
     let dir = dir("replaced");
-    let path = metrics(&dir, "a.json", &report("a"));
-    let long = report("a").replace(r#""en":"T""#, &format!(r#""en":"{}""#, "x".repeat(2000)));
+    let short = report("a");
+    let long = short.replace(r#""en":"T""#, &format!(r#""en":"{}""#, "x".repeat(2000)));
+    let path = metrics(&dir, "a.json", &short);
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
-        scope.spawn(|| {
-            for text in [long.as_str(), &report("a")].iter().cycle() {
-                if stop.load(Ordering::Relaxed) {
-                    break;
-                }
-                fs::rename(metrics(&dir, ".a.json.tmp", text), &path).unwrap();
-            }
-        });
-        let bad = (0..500)
-            .map(|_| read_now(&path))
-            .find(|ran| !matches!(ran, Ran::Reported(Ok(r)) if r.id == "a"));
+        scope.spawn(|| keep_replacing(&dir, &path, [&long, &short], &stop));
+        let whole = |ran: &Ran| matches!(ran, Ran::Reported(Ok(r)) if r.id == "a");
+        let bad = (0..500).map(|_| read_now(&path)).find(|ran| !whole(ran));
         stop.store(true, Ordering::Relaxed);
         assert!(bad.is_none(), "{bad:?}");
     });
