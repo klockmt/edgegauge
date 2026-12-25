@@ -49,3 +49,4 @@ All notable changes to this project are written here, in the form of
 - The demo has a disk history, so it shows the disk chart.
 - An NVMe drive is shown with its `Composite` temperature, not with a hotter sensor of it.
 - On the AMD processors that shift `Tctl` above the die, the CPU temperature is now `Tdie`.
+- The air temperature a battery gauge reports is no longer shown as the battery's.
