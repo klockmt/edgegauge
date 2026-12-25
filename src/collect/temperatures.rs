@@ -2,9 +2,13 @@
 //!
 //! The kernel also shows each thermal zone as a hwmon device; those copies are skipped, told by
 //! their `device` link. A sensor that fails or reports nonsense is listed with no temperature.
+//!
+//! On some chips a read is a command to the device: it takes milliseconds and can keep a drive
+//! from saving power. Those are asked at most every 9 s, and repeat their last value between.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use super::files;
 use crate::api::{SensorKind, Temperature};
@@ -12,16 +16,15 @@ use crate::api::{SensorKind, Temperature};
 const ZONES: &str = "sys/class/thermal";
 const HWMON: &str = "sys/class/hwmon";
 
-/// `None` when the machine shows neither directory.
-pub fn read(root: &Path) -> Option<Vec<Temperature>> {
-    if !root.join(ZONES).is_dir() && !root.join(HWMON).is_dir() {
-        return None;
-    }
-    let mut sensors = zones(root);
-    for number in files::numbered(root, HWMON, "hwmon", "") {
-        sensors.extend(device(root, number));
-    }
-    Some(unique(sensors))
+/// NVMe, SATA and UFS drives, and the sensors of memory modules on the I2C bus.
+const SLOW_CHIPS: [&str; 5] = ["nvme", "drivetemp", "ufs", "spd5118", "jc42"];
+/// Just under the sample interval, so that a tick a few ms early does not repeat a sample.
+const SLOW_EVERY: Duration = Duration::from_secs(9);
+
+#[derive(Debug, Default)]
+pub struct TemperatureReader {
+    /// When each slow sensor was last asked and what it said, by its file.
+    slow: HashMap<String, (Instant, Option<f64>)>,
 }
 
 /// The hottest of the CPU's sensors: one core at its limit is what matters.
@@ -41,31 +44,67 @@ fn zones(root: &Path) -> Vec<Temperature> {
     numbers.into_iter().map(zone).collect()
 }
 
-/// The sensors of one hwmon device, none when it only repeats a thermal zone.
-fn device(root: &Path, number: u32) -> Vec<Temperature> {
-    let dir = format!("{HWMON}/hwmon{number}");
-    if repeats_a_zone(root, &dir) {
-        return Vec::new();
-    }
-    let chip = files::line(root, &format!("{dir}/name"));
-    let chip = chip.unwrap_or_else(|| format!("hwmon{number}"));
-    let inputs = files::numbered(root, &dir, "temp", "_input");
-    let label = |n: &u32| files::line(root, &format!("{dir}/temp{n}_label"));
-    let labels: Vec<Option<String>> = inputs.iter().map(label).collect();
-    let alone = inputs.len() == 1;
-    let input = |(n, label): (&u32, &Option<String>)| {
-        let name = match label {
-            Some(label) => format!("{chip} {label}"),
-            None if alone => chip.clone(),
-            None => format!("{chip} temp{n}"),
-        };
-        let mut found = sensor(name, celsius(root, &format!("{dir}/temp{n}_input")));
-        if label.as_deref().is_some_and(|l| is_extra(l, &labels)) {
-            found.kind = SensorKind::Other;
+impl TemperatureReader {
+    /// `None` when the machine shows neither directory.
+    pub fn read(&mut self, root: &Path, now: Instant) -> Option<Vec<Temperature>> {
+        if !root.join(ZONES).is_dir() && !root.join(HWMON).is_dir() {
+            return None;
         }
-        found
-    };
-    inputs.iter().zip(&labels).map(input).collect()
+        let mut sensors = zones(root);
+        for number in files::numbered(root, HWMON, "hwmon", "") {
+            sensors.extend(self.device(root, number, now));
+        }
+        Some(unique(sensors))
+    }
+
+    /// The sensors of one hwmon device, none when it only repeats a thermal zone.
+    fn device(&mut self, root: &Path, number: u32, now: Instant) -> Vec<Temperature> {
+        let dir = format!("{HWMON}/hwmon{number}");
+        if repeats_a_zone(root, &dir) {
+            return Vec::new();
+        }
+        let chip = files::line(root, &format!("{dir}/name"));
+        let chip = chip.unwrap_or_else(|| format!("hwmon{number}"));
+        let inputs = files::numbered(root, &dir, "temp", "_input");
+        let labels = labels(root, &dir, &inputs);
+        let input = |(n, label): (&u32, &Option<String>)| {
+            let name = name_of(&chip, label.as_deref(), *n, inputs.len() == 1);
+            let path = format!("{dir}/temp{n}_input");
+            let mut found = sensor(name, self.value(root, &chip, path, now));
+            if label.as_deref().is_some_and(|l| is_extra(l, &labels)) {
+                found.kind = SensorKind::Other;
+            }
+            found
+        };
+        inputs.iter().zip(&labels).map(input).collect()
+    }
+
+    fn value(&mut self, root: &Path, chip: &str, path: String, now: Instant) -> Option<f64> {
+        if !SLOW_CHIPS.contains(&chip) {
+            return celsius(root, &path);
+        }
+        match self.slow.get(&path) {
+            Some((asked, value)) if now.saturating_duration_since(*asked) < SLOW_EVERY => *value,
+            _ => {
+                let value = celsius(root, &path);
+                self.slow.insert(path, (now, value));
+                value
+            }
+        }
+    }
+}
+
+fn labels(root: &Path, dir: &str, inputs: &[u32]) -> Vec<Option<String>> {
+    let label = |n: &u32| files::line(root, &format!("{dir}/temp{n}_label"));
+    inputs.iter().map(label).collect()
+}
+
+fn name_of(chip: &str, label: Option<&str>, input: u32, alone: bool) -> String {
+    match label {
+        Some(label) => format!("{chip} {label}"),
+        None if alone => chip.to_owned(),
+        None => format!("{chip} temp{input}"),
+    }
 }
 
 /// A sensor that does not speak for its chip, and so must not stand for its kind. An NVMe drive
@@ -150,6 +189,11 @@ fn unique(mut sensors: Vec<Temperature>) -> Vec<Temperature> {
 mod tests {
     use super::*;
     use crate::collect::testing::Tree;
+
+    /// One reading by a collector that has read nothing yet.
+    fn read(root: &Path) -> Option<Vec<Temperature>> {
+        TemperatureReader::default().read(root, Instant::now())
+    }
 
     fn zone(tree: &Tree, number: u32, name: &str, temp: &str) {
         let dir = format!("{ZONES}/thermal_zone{number}");
@@ -275,6 +319,26 @@ mod tests {
             ("BAT0 ambient temp", SensorKind::Other),
         ];
         assert_eq!(kinds(&tree), named(&wanted));
+    }
+
+    #[test]
+    fn asks_a_slow_sensor_again_only_after_nine_seconds() {
+        let tree = Tree::new();
+        let at = |temp: &str| {
+            chip(&tree, 0, "nvme", &[(1, temp)]);
+            chip(&tree, 1, "k10temp", &[(1, temp)]);
+        };
+        let (mut reader, start) = (TemperatureReader::default(), Instant::now());
+        let mut after = |seconds| {
+            let now = start + Duration::from_secs(seconds);
+            let sensors = reader.read(tree.root(), now).expect("sensors");
+            (sensors[0].temperature_c, sensors[1].temperature_c)
+        };
+        at("40000");
+        assert_eq!(after(0), (Some(40.0), Some(40.0)));
+        at("41000");
+        assert_eq!(after(8), (Some(40.0), Some(41.0)));
+        assert_eq!(after(9), (Some(41.0), Some(41.0)));
     }
 
     #[test]
