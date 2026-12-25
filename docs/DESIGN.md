@@ -75,7 +75,8 @@ Minimum and maximum are kept so that a mean does not hide a peak.
 | API | `/api/v1/status`, `/api/v1/capabilities`, `/api/v1/schema`, `/healthz`, and a way to read the history, which the hub needs; GET only on the agent; JSON Schema generated from the Rust types and diffed in CI; MINOR versions only add fields | The API is the contract for the single device now and the hub later |
 | Format | `/api/v1/status` starts clean, not compatible with the phone's `/api/status` | Only the old page reads the old format. The 7-day comparison needs a table that maps old fields to new ones |
 | Page order | "Is everything all right?" with the list of problems first, then the main figures, then details opened on demand | The answer comes before the numbers |
-| Look | Redesigned, terminal style, for the phone's screen first; dark by default with a light option | The final look is open |
+| Look | Touch first, in neutral greys: a list of machines, each opening its own detail, with thin line charts and the period in reach of the thumb; list and detail side by side on a PC. Dark by default with a light option. Reference: `docs/mockups/3-opencode-mobile/` | Chosen by the owner on 2026-12-24 among five mockups, terminal styles included: the page is mostly opened on a phone, for a few seconds |
+| One machine | Until the hub exists the page opens on the machine's detail, with no list | A list of one is a wasted tap |
 | Languages | English and Portuguese, by the browser's language; English for all others | |
 
 ### Hub
@@ -136,7 +137,6 @@ Starting thresholds:
 
 For v0.1:
 
-- The look of the page: five mockups are being compared.
 - The exact form in which a plugin declares what to add up.
 - Whether the two files of a rollback both count towards the 1 GB, and what happens to them after the next update.
 - Temperature limits on machines without a plugin: the core reads the sensors, but only the phone has limits today.
