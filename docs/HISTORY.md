@@ -18,8 +18,11 @@ Because ageing removes whole files, a level holds up to one file span more than 
 ## The directory
 
 One file, `lock`, locked for as long as an agent runs (a second agent gets an error and runs without history), and the
-data files `s<sequence, 10 digits>-l<level>.egh`. A directory the history creates has mode 0700 (one made by systemd keeps the mode it was given), and the
-files have 0600.
+data files `s<sequence, 10 digits>-l<level>.egh`. A directory the history creates has mode 0700 (one made by systemd
+keeps the mode it was given), and the files have 0600.
+
+`open` does not wait for the lock. A restart by systemd starts the new agent once the old one and its plugins are gone,
+and a plugin started while the history opens cannot hold a lock that was not yet taken.
 
 A data file is only ever appended to, or removed whole. There are no rewrites and no compaction, so each byte is written
 once per level.

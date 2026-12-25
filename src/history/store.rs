@@ -98,7 +98,7 @@ pub struct Store {
     limit: u64,
     disk: Box<dyn Disk>,
     /// Held for as long as the store lives.
-    _lock: File,
+    _lock: Lock,
     /// In the order they were started.
     segments: Vec<Segment>,
     /// Bytes of files that are not the history's: they count, and are left alone.
@@ -107,7 +107,19 @@ pub struct Store {
     active: [Option<Active>; 4],
 }
 
-fn lock(dir: &Path) -> io::Result<File> {
+/// The lock on the directory, unlocked by hand: a child being started holds a copy of the
+/// descriptor until it execs, and closing only ours would leave the lock taken until then.
+#[derive(Debug)]
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // Nothing to do about a failure: closing the file is all that is left.
+        let _ = self.0.unlock();
+    }
+}
+
+fn lock(dir: &Path) -> io::Result<Lock> {
     let mut options = OpenOptions::new();
     options.create(true).write(true).truncate(false).mode(0o600);
     let file = options.open(dir.join(LOCK_NAME))?;
@@ -117,7 +129,7 @@ fn lock(dir: &Path) -> io::Result<File> {
         }
         TryLockError::Error(error) => error,
     })?;
-    Ok(file)
+    Ok(Lock(file))
 }
 
 fn file_name(seq: u64, level: usize) -> String {
