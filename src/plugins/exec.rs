@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal, kill_process_group};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{Child, Command};
 use tokio::time;
@@ -30,7 +32,7 @@ pub(super) async fn run(program: PathBuf, limits: Limits) -> Run {
         Ok(child) => child,
         Err(e) => return not_started(&e),
     };
-    let mut group = Group(child.id());
+    let mut group = Group(child.id().and_then(group_of));
     let mut errors = Vec::new();
     let talk = talk(&mut child, &mut group, limits.max_bytes, &mut errors);
     let output = match time::timeout(limits.timeout, talk).await {
@@ -126,12 +128,15 @@ async fn keep_head(pipe: Option<impl AsyncRead + Unpin>, head: &mut Vec<u8>) -> 
 }
 
 /// The plugin's process group, ended once: by hand, or when a run is cancelled.
-struct Group(Option<u32>);
+struct Group(Option<Pid>);
 
 impl Group {
     fn end(&mut self) {
-        if let Some(target) = self.0.take().and_then(group_target) {
-            kill(&target);
+        let Some(group) = self.0.take() else { return };
+        match kill_process_group(group, Signal::KILL) {
+            // Already empty.
+            Ok(()) | Err(Errno::SRCH) => {}
+            Err(error) => log::error("plugin_kill_failed", &error),
         }
     }
 }
@@ -142,25 +147,10 @@ impl Drop for Group {
     }
 }
 
-/// How `kill` names a group. Never 0 or 1: those would mean our own group and every process.
-fn group_target(pgid: u32) -> Option<String> {
-    (pgid > 1).then(|| format!("-{pgid}"))
-}
-
-/// std has no safe call to signal a group and `libc` is not a dependency, so the shell's own
-/// `kill` does it. Busybox's does not take `--`.
-fn kill(target: &str) {
-    let mut shell = std::process::Command::new("/bin/sh");
-    shell
-        .args(["-c", "kill -9 \"$1\"", "sh", target])
-        .env_clear()
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    // It fails when the group is already empty, which is the usual case.
-    if let Err(error) = shell.status() {
-        log::error("plugin_kill_failed", &error);
-    }
+/// The group a child leads. Never 1: signalling it would reach every process.
+fn group_of(pid: u32) -> Option<Pid> {
+    let pid = i32::try_from(pid).ok().and_then(Pid::from_raw);
+    pid.filter(|pid| !pid.is_init())
 }
 
 /// Waits for the killed process, so that no zombie stays. Gives it back if it does not end.

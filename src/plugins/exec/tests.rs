@@ -198,7 +198,7 @@ async fn does_not_wait_for_a_process_that_left_the_group() {
     let run = run_script(&dir, &body, HASTY).await;
     let escaped = pid(&dir, "escaped");
     // Out of the agent's reach, so the test ends it.
-    kill(&escaped.to_string());
+    Group(group_of(escaped)).end();
     assert_eq!(failure(run).0, PluginFailure::Timeout);
 }
 
@@ -236,13 +236,14 @@ async fn gives_back_a_process_that_does_not_end_in_time() {
     let child = command.args(["-c", "sleep 60"]).spawn().unwrap();
     let pid = child.id().unwrap();
     let mut child = reap(child, Duration::ZERO).await.expect("still running");
-    Group(Some(pid)).end();
+    Group(group_of(pid)).end();
     assert!(!child.wait().await.unwrap().success());
 }
 
 #[test]
-fn never_signals_every_process_or_its_own_group() {
-    assert_eq!(group_target(0), None);
-    assert_eq!(group_target(1), None);
-    assert_eq!(group_target(4242).as_deref(), Some("-4242"));
+fn never_names_every_process_or_the_agents_own_group() {
+    assert_eq!(group_of(0), None);
+    assert_eq!(group_of(1), None);
+    assert_eq!(group_of(u32::MAX), None);
+    assert_eq!(group_of(4242), Pid::from_raw(4242));
 }
