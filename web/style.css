@@ -176,6 +176,12 @@ button.row:focus-visible { outline-offset: -3px; }
 .pairs dd > span { min-width: 0; }
 .metric > .pairs { margin-top: .375rem; }
 
+/* The sensors folded under the hottest of each kind. */
+.more { margin-inline: var(--edge); border-bottom: 0; border-top: 1px solid var(--hairline); }
+.more > * { --edge: 0px; }
+.more > summary { display: flex; gap: .625rem; justify-content: space-between; min-height: max(44px, 2.75rem); color: var(--weak); }
+.stale .more dd { color: var(--faint); }
+
 /* ---- opened on demand ---- */
 
 .folds { margin-top: 1.75rem; border-top: 1px solid var(--hairline); }

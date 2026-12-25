@@ -1,9 +1,10 @@
 // CPU, memory, network, disks and temperature: the figures that are always open.
 import { h } from './dom.js';
 import { isNumber } from './format.js';
+import { splitSensors } from './sensors.js';
 import { diskSeries } from './series.js';
 import { chartView } from './view-chart.js';
-import { levelTag, pairs, sectionLevel } from './view-parts.js';
+import { icon, levelTag, pairs, sectionLevel } from './view-parts.js';
 
 // The sign and its word sit by the title; the figure only takes the level's colour.
 function head(id, title, figure, level, words) {
@@ -159,14 +160,15 @@ export function disksView(model) {
 
 const SENSORS = { cpu: 'sensorCpu', memory: 'sensorMemory', storage: 'sensorStorage', battery: 'sensorBattery', charger: 'sensorCharger' };
 
-// A sensor is named for what it measures; the kernel's name tells apart two of the same kind.
-function sensorRows(sensors, { words, format }) {
-	const alone = (kind) => sensors.filter((s) => s.kind === kind).length === 1;
-	return sensors.map((s) => {
-		const known = Object.hasOwn(SENSORS, s.kind) ? words.t(SENSORS[s.kind]) : null;
-		const name = known === null ? s.name : alone(s.kind) ? known : `${known} (${s.name})`;
-		return { name, value: format.temperature(s.temperature_c) };
-	});
+// The hottest of each kind under that kind's word; the others, folded, under the kernel's names.
+function sensorList(sensors, { words, format }) {
+	const { shown, rest } = splitSensors(sensors);
+	const row = (name, s) => ({ name, value: format.temperature(s.temperature_c) });
+	const named = shown.map((s) => row(words.t(SENSORS[s.kind]), s));
+	const count = words.t(named.length ? 'moreSensors' : 'allSensors', { n: rest.length });
+	const summary = h('summary', null, h('span', null, count), icon('open'));
+	const others = pairs(rest.map((s) => row(s.name, s)), words);
+	return [named.length ? pairs(named, words) : null, rest.length ? h('details', { key: 'more', class: 'more' }, summary, others) : null];
 }
 
 export function temperatureView(model) {
@@ -185,7 +187,7 @@ export function temperatureView(model) {
 	return metric(
 		model,
 		{ id, title, figure, level },
-		pairs(sensorRows(sensors, model.say), words),
+		sensorList(sensors, model.say),
 		chartView({ ...spec, lines: [{ series: 'cpu.temperature_c' }] }, model),
 	);
 }

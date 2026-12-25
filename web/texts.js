@@ -90,6 +90,8 @@ const en = {
 	sensorStorage: 'Storage',
 	sensorBattery: 'Battery',
 	sensorCharger: 'Charger',
+	moreSensors: '{n} more',
+	allSensors: { one: '{n} sensor', other: '{n} sensors' },
 
 	ago: '{age} ago',
 	now: 'now',
@@ -233,6 +235,8 @@ const ptBR = {
 	sensorStorage: 'Armazenamento',
 	sensorBattery: 'Bateria',
 	sensorCharger: 'Carregador',
+	moreSensors: 'mais {n}',
+	allSensors: { one: '{n} sensor', other: '{n} sensores' },
 
 	ago: 'há {age}',
 	now: 'agora',
