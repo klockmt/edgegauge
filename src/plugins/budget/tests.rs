@@ -20,6 +20,20 @@ fn report(id: &str, numbers: std::ops::Range<usize>) -> Report {
     report
 }
 
+/// Plugins at their limit until what all share is gone.
+fn filled() -> Budget {
+    let mut budget = Budget::default();
+    let each = MAX_IDS_PER_PLUGIN - OWN_IDS;
+    let full = SHARED_IDS / each;
+    for number in 0..full {
+        let report = report(&format!("full{number}"), 0..MAX_IDS_PER_PLUGIN);
+        budget.admit(&report).unwrap();
+    }
+    let rest = OWN_IDS + SHARED_IDS - full * each;
+    budget.admit(&report("rest", 0..rest)).unwrap();
+    budget
+}
+
 #[test]
 fn counts_each_id_of_a_plugin_once() {
     let mut budget = Budget::default();
@@ -30,7 +44,7 @@ fn counts_each_id_of_a_plugin_once() {
     let error = budget.admit(&report("a", 300..301)).unwrap_err();
     assert_eq!(
         error,
-        "1 new item ids after 256: a plugin may name 256 while the agent runs"
+        "257 item ids: a plugin may name 256 while the agent runs"
     );
     // What it named before still passes, and another plugin has its own count.
     budget.admit(&report("a", 200..256)).unwrap();
@@ -60,15 +74,26 @@ fn counts_sums_with_the_items() {
 }
 
 #[test]
-fn stops_all_plugins_together_at_the_total() {
+fn leaves_every_plugin_its_own_when_the_shared_room_is_full() {
+    let mut budget = filled();
+    budget.admit(&report("phone", 0..OWN_IDS)).unwrap();
+    let error = budget.admit(&report("phone", 0..OWN_IDS + 1)).unwrap_err();
+    assert!(error.contains("the 1024 all share are taken"), "{error}");
+    // Those already in go on.
+    budget
+        .admit(&report("full0", 0..MAX_IDS_PER_PLUGIN))
+        .unwrap();
+}
+
+#[test]
+fn takes_no_new_plugin_id_beyond_the_limit() {
     let mut budget = Budget::default();
-    let plugins = MAX_IDS / MAX_IDS_PER_PLUGIN;
-    for number in 0..plugins {
-        let full = report(&format!("p{number}"), 0..MAX_IDS_PER_PLUGIN);
-        budget.admit(&full).unwrap();
+    for number in 0..MAX_PLUGIN_IDS {
+        budget.admit(&report(&format!("p{number}"), 0..1)).unwrap();
     }
     let error = budget.admit(&report("late", 0..1)).unwrap_err();
-    assert!(error.contains("they may name 1024"), "{error}");
-    budget.admit(&report("p0", 0..MAX_IDS_PER_PLUGIN)).unwrap();
+    assert!(error.starts_with("one plugin id too many: 48"), "{error}");
+    budget.admit(&report("p0", 0..2)).unwrap();
+    // A report that names nothing takes no room.
     budget.admit(&report("late", 0..0)).unwrap();
 }
