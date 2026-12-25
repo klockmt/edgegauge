@@ -15,3 +15,4 @@ All notable changes to this project are written here, in the form of
 - Empty places for reading the machine, judging its state, the history file and the plugins.
 - The figures of a sample under their series ids.
 - Daily sums of plugin figures: energy and time above a limit, per local day.
+- JSON Schemas of the API and the plugin format in `schema/`, written by `edgegauge schema`.

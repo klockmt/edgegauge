@@ -1,12 +1,14 @@
 //! Read-only monitoring agent for edge servers.
 
 pub mod api;
+pub mod cli;
 pub mod collect;
 pub mod config;
 pub mod history;
 pub mod plugin_format;
 pub mod plugins;
 pub mod query;
+pub mod schema;
 pub mod series;
 pub mod state;
 pub mod sums;

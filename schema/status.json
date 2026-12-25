@@ -1,0 +1,907 @@
+{
+  "$defs": {
+    "Container": {
+      "properties": {
+        "cpu_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "memory_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContainerState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "uptime_s": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "state",
+        "uptime_s",
+        "cpu_pct",
+        "memory_bytes"
+      ],
+      "type": "object"
+    },
+    "ContainerState": {
+      "enum": [
+        "running",
+        "stopped",
+        "other"
+      ],
+      "type": "string"
+    },
+    "Core": {
+      "properties": {
+        "frequency_mhz": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "The kernel's number: a core that is off leaves a hole.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "usage_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "usage_pct",
+        "frequency_mhz"
+      ],
+      "type": "object"
+    },
+    "Cpu": {
+      "properties": {
+        "cores": {
+          "items": {
+            "$ref": "#/$defs/Core"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "load_15m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "load_1m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "load_5m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "temperature_c": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "usage_pct": {
+          "description": "All cores together, 0 to 100.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "usage_pct",
+        "temperature_c",
+        "load_1m",
+        "load_5m",
+        "load_15m",
+        "cores"
+      ],
+      "type": "object"
+    },
+    "Disk": {
+      "properties": {
+        "available_bytes": {
+          "description": "Free for an ordinary user; less than total minus used where blocks are reserved.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mount": {
+          "type": "string"
+        },
+        "read_bytes_per_s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "total_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "used_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "used_pct": {
+          "description": "As `df` counts it: used of used plus available. The thresholds apply to this.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "write_bytes_per_s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mount",
+        "total_bytes",
+        "used_bytes",
+        "available_bytes",
+        "used_pct",
+        "read_bytes_per_s",
+        "write_bytes_per_s"
+      ],
+      "type": "object"
+    },
+    "Interface": {
+      "properties": {
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InterfaceKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "rx_bytes_per_s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tx_bytes_per_s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "rx_bytes_per_s",
+        "tx_bytes_per_s"
+      ],
+      "type": "object"
+    },
+    "InterfaceKind": {
+      "enum": [
+        "ethernet",
+        "wifi",
+        "cellular",
+        "other"
+      ],
+      "type": "string"
+    },
+    "Item": {
+      "additionalProperties": false,
+      "description": "One figure of a plugin.",
+      "properties": {
+        "id": {
+          "description": "Stable: history and problems refer to it. `[a-z0-9_]`, at most 64.",
+          "type": "string"
+        },
+        "label": {
+          "$ref": "#/$defs/Localized"
+        },
+        "state": {
+          "$ref": "#/$defs/State",
+          "description": "Only the plugin knows its device's limits, so it decides this."
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "value",
+        "state"
+      ],
+      "type": "object"
+    },
+    "Level": {
+      "enum": [
+        "attention",
+        "problem"
+      ],
+      "type": "string"
+    },
+    "Localized": {
+      "additionalProperties": false,
+      "description": "A text in both languages of the page.",
+      "properties": {
+        "en": {
+          "type": "string"
+        },
+        "pt-BR": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "en",
+        "pt-BR"
+      ],
+      "type": "object"
+    },
+    "Machine": {
+      "properties": {
+        "arch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kernel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/MachineKind"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "os": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uptime_s": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "os",
+        "kernel",
+        "arch",
+        "uptime_s"
+      ],
+      "type": "object"
+    },
+    "MachineKind": {
+      "enum": [
+        "phone",
+        "server"
+      ],
+      "type": "string"
+    },
+    "Memory": {
+      "properties": {
+        "available_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "swap_total_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "swap_used_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "total_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "used_bytes": {
+          "description": "Total minus available.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "total_bytes",
+        "used_bytes",
+        "available_bytes",
+        "swap_total_bytes",
+        "swap_used_bytes"
+      ],
+      "type": "object"
+    },
+    "Plugin": {
+      "description": "One plugin's figures: the items it reported, then the sums the agent computed for it.",
+      "properties": {
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PluginFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Item"
+          },
+          "type": "array"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`null` when the plugin failed before it could say."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "failure",
+        "items"
+      ],
+      "type": "object"
+    },
+    "PluginFailure": {
+      "description": "Why a plugin has no current figures.",
+      "oneOf": [
+        {
+          "enum": [
+            "timeout",
+            "output_too_large"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "exit_status",
+          "description": "It could not be started or ended with an error.",
+          "type": "string"
+        },
+        {
+          "const": "invalid",
+          "description": "Its output is not a valid report.",
+          "type": "string"
+        },
+        {
+          "const": "stale",
+          "description": "Its file in `metrics.d` is older than its `ttl_s`.",
+          "type": "string"
+        }
+      ]
+    },
+    "Problem": {
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ProblemCode"
+        },
+        "level": {
+          "$ref": "#/$defs/Level"
+        },
+        "plugin": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "section": {
+          "$ref": "#/$defs/Section"
+        },
+        "since_s": {
+          "description": "Seconds since the agent first saw it, on a clock that does not jump.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Unit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "level",
+        "code",
+        "section",
+        "subject",
+        "plugin",
+        "value",
+        "unit",
+        "since_s"
+      ],
+      "type": "object"
+    },
+    "ProblemCode": {
+      "description": "What is wrong, as a stable code the page translates.",
+      "oneOf": [
+        {
+          "const": "disk_used",
+          "description": "`subject`: the mount; `value`: its `used_pct`.",
+          "type": "string"
+        },
+        {
+          "const": "memory_available",
+          "description": "`value`: the available memory in `pct` of the total.",
+          "type": "string"
+        },
+        {
+          "const": "service_failed",
+          "description": "`subject`: the unit. `problem` when it is one marked essential.",
+          "type": "string"
+        },
+        {
+          "const": "plugin_item",
+          "description": "`plugin` and `subject`: the plugin and item ids; `value` and `unit` when it is a number.",
+          "type": "string"
+        },
+        {
+          "const": "plugin_failed",
+          "description": "`plugin`: the plugin that could not report.",
+          "type": "string"
+        }
+      ]
+    },
+    "Process": {
+      "description": "A process. Its command line is never read: it can hold secrets.",
+      "properties": {
+        "cpu_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "memory_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "user": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "pid",
+        "name",
+        "user",
+        "cpu_pct",
+        "memory_bytes"
+      ],
+      "type": "object"
+    },
+    "Section": {
+      "description": "The part of the page that shows the problem.",
+      "enum": [
+        "cpu",
+        "memory",
+        "disks",
+        "network",
+        "temperatures",
+        "processes",
+        "services",
+        "containers",
+        "plugins",
+        "system"
+      ],
+      "type": "string"
+    },
+    "SensorKind": {
+      "enum": [
+        "cpu",
+        "memory",
+        "storage",
+        "battery",
+        "charger",
+        "other"
+      ],
+      "type": "string"
+    },
+    "State": {
+      "description": "The state of an item, and of the whole machine.",
+      "enum": [
+        "ok",
+        "attention",
+        "problem"
+      ],
+      "type": "string"
+    },
+    "StatusSchema": {
+      "enum": [
+        "edgegauge.status/v1"
+      ],
+      "type": "string"
+    },
+    "Temperature": {
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SensorKind",
+          "description": "What it measures, for the page to name it; `other` when unknown."
+        },
+        "name": {
+          "description": "The sensor's name as the kernel gives it, made unique.",
+          "type": "string"
+        },
+        "temperature_c": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "temperature_c"
+      ],
+      "type": "object"
+    },
+    "Time": {
+      "properties": {
+        "clock_synchronised": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "unix_s": {
+          "description": "The agent's clock when it answered. Wrong while the clock is not synchronised.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "unix_s",
+        "clock_synchronised"
+      ],
+      "type": "object"
+    },
+    "Unit": {
+      "description": "The unit of a number. The names match the suffixes of the API's field names.",
+      "enum": [
+        "count",
+        "pct",
+        "bytes",
+        "bytes_per_s",
+        "s",
+        "ms",
+        "c",
+        "mhz",
+        "v",
+        "a",
+        "w",
+        "wh"
+      ],
+      "type": "string"
+    },
+    "Value": {
+      "description": "A typed value. A value that could not be read is `null` in place of this object.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "number": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "number",
+              "type": "string"
+            },
+            "unit": {
+              "$ref": "#/$defs/Unit"
+            }
+          },
+          "required": [
+            "type",
+            "number",
+            "unit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "boolean": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "boolean",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "boolean"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "$ref": "#/$defs/Localized"
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/status`.",
+  "properties": {
+    "agent_version": {
+      "type": "string"
+    },
+    "containers": {
+      "description": "`null` in v0.1: no containers are read.",
+      "items": {
+        "$ref": "#/$defs/Container"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "cpu": {
+      "$ref": "#/$defs/Cpu"
+    },
+    "disks": {
+      "description": "`null`: could not be read. The same for the lists below.",
+      "items": {
+        "$ref": "#/$defs/Disk"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "failed_services": {
+      "description": "Names of the systemd units that failed. Empty: none did.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "machine": {
+      "$ref": "#/$defs/Machine"
+    },
+    "memory": {
+      "$ref": "#/$defs/Memory"
+    },
+    "network": {
+      "description": "Physical interfaces only, the one with the default route first.",
+      "items": {
+        "$ref": "#/$defs/Interface"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "plugins": {
+      "items": {
+        "$ref": "#/$defs/Plugin"
+      },
+      "type": "array"
+    },
+    "problems": {
+      "items": {
+        "$ref": "#/$defs/Problem"
+      },
+      "type": "array"
+    },
+    "processes": {
+      "description": "The busiest ones, the highest `cpu_pct` first.",
+      "items": {
+        "$ref": "#/$defs/Process"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "schema": {
+      "$ref": "#/$defs/StatusSchema"
+    },
+    "state": {
+      "$ref": "#/$defs/State",
+      "description": "The worst level of `problems`, `ok` when there are none."
+    },
+    "temperatures": {
+      "items": {
+        "$ref": "#/$defs/Temperature"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "time": {
+      "$ref": "#/$defs/Time"
+    }
+  },
+  "required": [
+    "schema",
+    "agent_version",
+    "machine",
+    "time",
+    "state",
+    "problems",
+    "cpu",
+    "memory",
+    "disks",
+    "network",
+    "temperatures",
+    "processes",
+    "failed_services",
+    "containers",
+    "plugins"
+  ],
+  "title": "Status",
+  "type": "object"
+}
