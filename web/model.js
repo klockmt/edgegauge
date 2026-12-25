@@ -1,0 +1,29 @@
+// Everything the views need to draw one moment.
+import { ageLine, healthOf, STALE_AFTER_S } from './health.js';
+import { problemViews } from './problems.js';
+
+/**
+ * The age since an answer, on whichever clock moved more: one stops while a phone sleeps, the
+ * other can be set back.
+ * @example ageSeconds({ mono: 0, wall: 0 }, { mono: 4000, wall: 9000 }) // 9
+ */
+export function ageSeconds(since, now) {
+	if (!since) return 0;
+	return Math.floor(Math.max(0, now.mono - since.mono, now.wall - since.wall) / 1000);
+}
+
+/** `state` is `{ status, answeredAt, failed, period }`, `say` is `{ words, format }`. */
+export function modelOf(state, say, now, history) {
+	const ageS = ageSeconds(state.answeredAt, now);
+	const facts = { status: state.status, failed: state.failed, ageS };
+	return {
+		...facts,
+		say,
+		period: state.period,
+		history,
+		old: Boolean(state.status) && ageS >= STALE_AFTER_S,
+		health: healthOf(facts, say),
+		ageText: ageLine(facts, say),
+		problems: state.status ? problemViews(state.status, say, ageS) : [],
+	};
+}

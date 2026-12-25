@@ -1,0 +1,99 @@
+// A chart of the history: thin lines with gaps, the lowest-to-highest band, and the range as text.
+import { bandPath, extent, firstRecorded, linePath, niceTop } from './chart.js';
+import { isNumber } from './format.js';
+import { h } from './dom.js';
+
+const COLUMNS = ['mean', 'min', 'max'];
+// The band is only drawn where a point stands for many samples.
+const BAND_FROM_STEP_S = 900;
+
+function scaled(series, scale) {
+	if (!series) return null;
+	const column = (name) => series[name].map((v) => (isNumber(v) ? scale(v) : null));
+	return Object.fromEntries(COLUMNS.map((name) => [name, column(name)]));
+}
+
+// Without data: why there is no chart yet.
+function note(model, key) {
+	const { history, say } = model;
+	let text = 'historyCollecting';
+	if (history.state === 'unavailable') text = 'historyNone';
+	else if (history.state === 'failed') text = 'historyFailed';
+	else if (history.state === 'loading') text = 'historyLoading';
+	return h('p', { key, class: 'note' }, say.words.t(text));
+}
+
+const rangeOf = (range, format, words, text) => words.t(text, { low: format(range.low), high: format(range.high) });
+
+function labelOf(spec, lines, model) {
+	const { words } = model.say;
+	const part = (line) => [line.name, rangeOf(line.range, spec.format, words, 'chartLine')].filter(Boolean).join(' ');
+	const period = words.t(`period${model.period}`);
+	return words.t('chartLabel', { title: spec.title, period, lines: lines.map(part).join('; ') });
+}
+
+function drawing(spec, lines, top, model) {
+	const band = lines.length === 1 && model.history.step >= BAND_FROM_STEP_S;
+	const paths = lines.flatMap((line) => [
+		band ? h('path', { class: 'spread', d: bandPath(line.data.min, line.data.max, top) }) : null,
+		h('path', { class: `line line-${line.at}`, d: linePath(line.data.mean, top) }),
+	]);
+	const attrs = { class: 'plot', viewBox: '0 0 1000 100', preserveAspectRatio: 'none', role: 'img' };
+	return h('svg', { ...attrs, 'aria-label': labelOf(spec, lines, model) }, paths);
+}
+
+function scaleAxis(spec, lines, top, words) {
+	const range = lines[0].range;
+	const high = Math.max(...lines.map((l) => l.range.high));
+	const text =
+		lines.length === 1
+			? rangeOf(range, spec.format, words, 'ranged')
+			: words.t('peak', { high: spec.format(high) });
+	return h('div', { class: 'axis', 'aria-hidden': 'true' }, h('span', null, spec.format(top)), h('span', null, text));
+}
+
+function timeAxis(count, model) {
+	const { words, format } = model.say;
+	const age = model.old ? model.ageS : 0;
+	const length = format.duration(count * model.history.step + age);
+	const end = age ? words.t('lastReading', { age: format.duration(age) }) : words.t('now');
+	return h('div', { class: 'axis', 'aria-hidden': 'true' }, h('span', null, words.t('ago', { age: length })), h('span', null, end));
+}
+
+function coverage(lines, model) {
+	const count = lines[0].data.mean.length;
+	const first = Math.min(...lines.map((l) => firstRecorded(l.data.mean)).filter((i) => i >= 0));
+	if (!(first > count * 0.05)) return null;
+	const age = model.say.format.duration((count - first) * model.history.step);
+	return h('p', { class: 'coverage' }, model.say.words.t('historySince', { age }));
+}
+
+function band(spec, lines, model) {
+	const top = spec.top ?? niceTop(Math.max(...lines.map((l) => l.range.high)));
+	return h(
+		'div',
+		{ key: `${spec.id}-chart`, class: 'band' },
+		scaleAxis(spec, lines, top, model.say.words),
+		drawing(spec, lines, top, model),
+		timeAxis(lines[0].data.mean.length, model),
+		coverage(lines, model),
+	);
+}
+
+function recorded(spec, model) {
+	const line = ({ series, name }, at) => {
+		const data = scaled(model.history.series.get(series), spec.scale ?? ((v) => v));
+		return data && { at, name, data, range: extent(data) };
+	};
+	return spec.lines.map(line).filter((l) => l && l.range);
+}
+
+/**
+ * `spec`: `{ id, title, current, format, top?, scale?, lines: [{ series, name? }] }`. A figure that
+ * was never read gets no chart at all.
+ */
+export function chartView(spec, model) {
+	const lines = recorded(spec, model);
+	if (lines.length) return band(spec, lines, model);
+	return isNumber(spec.current) ? note(model, `${spec.id}-chart`) : null;
+}

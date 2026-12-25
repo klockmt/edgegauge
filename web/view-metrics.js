@@ -1,0 +1,186 @@
+// CPU, memory, network, disks and temperature: the figures that are always open.
+import { h } from './dom.js';
+import { isNumber } from './format.js';
+import { diskSeries } from './series.js';
+import { chartView } from './view-chart.js';
+import { icon, levelTag, levelWord, pairs, sectionLevel } from './view-parts.js';
+
+function head(id, title, figure, level, words) {
+	const sign = level ? h('span', { class: 'sr-only' }, `${levelWord(level, words)}: `) : null;
+	return h(
+		'div',
+		{ class: level ? `head ${level}` : 'head' },
+		h('h2', { id: `${id}-title` }, title),
+		levelTag(level, words),
+		figure === null ? null : h('p', { class: 'value' }, level ? icon(level) : null, sign, figure),
+	);
+}
+
+function metric(model, { id, title, figure, level = null }, ...body) {
+	const attrs = { key: id, id, class: 'metric', tabindex: '-1', 'aria-labelledby': `${id}-title` };
+	return h('section', attrs, head(id, title, figure, level, model.say.words), body);
+}
+
+function cpuText(cpu, { words, format }) {
+	const temp = isNumber(cpu.temperature_c) ? format.temperature(cpu.temperature_c) : words.t('noTemperature');
+	const loads = [cpu.load_1m, cpu.load_5m, cpu.load_15m];
+	if (!loads.some(isNumber)) return `${temp}. ${words.t('noLoad')}`;
+	const [load1, load5, load15] = loads.map(format.load);
+	return `${temp}. ${words.t('cpuLoad', { load1, load5, load15 })}`;
+}
+
+export function cpuView(model) {
+	const { cpu } = model.status;
+	const { words, format } = model.say;
+	const title = words.t('cpu');
+	const spec = { id: 'sec-cpu', title, current: cpu.usage_pct, format: format.percent, top: 100 };
+	return metric(
+		model,
+		{ id: 'sec-cpu', title, figure: format.percent(cpu.usage_pct), level: sectionLevel(model, 'cpu') },
+		h('p', null, cpuText(cpu, model.say)),
+		chartView({ ...spec, lines: [{ series: 'cpu.usage_pct' }] }, model),
+	);
+}
+
+const shareOf = (used, whole) => (isNumber(used) && whole > 0 ? (used / whole) * 100 : null);
+
+function memoryText(memory, { words, format }) {
+	const { used_bytes: used, total_bytes: total, available_bytes: available } = memory;
+	if (![used, total, available].some(isNumber)) return words.t('noData');
+	const swapSizes = [memory.swap_used_bytes, memory.swap_total_bytes];
+	const swap = swapSizes.some(isNumber) ? swapSizes.map(format.size).join(' / ') : words.t('noData');
+	return words.t('memoryUse', { used: format.size(used), total: format.size(total), free: format.size(available), swap });
+}
+
+export function memoryView(model) {
+	const { memory } = model.status;
+	const { words, format } = model.say;
+	const current = shareOf(memory.used_bytes, memory.total_bytes);
+	const title = words.t('memory');
+	const scale = (bytes) => shareOf(bytes, memory.total_bytes);
+	const spec = { id: 'sec-memory', title, current, format: format.percent, top: 100, scale };
+	return metric(
+		model,
+		{ id: 'sec-memory', title, figure: format.percent(current), level: sectionLevel(model, 'memory') },
+		h('p', null, memoryText(memory, model.say)),
+		memory.total_bytes > 0 ? chartView({ ...spec, lines: [{ series: 'memory.used_bytes' }] }, model) : null,
+	);
+}
+
+const KINDS = { ethernet: 'kindEthernet', wifi: 'kindWifi', cellular: 'kindCellular' };
+
+export const interfaceKind = (kind, words) => words.t(Object.hasOwn(KINDS, kind) ? KINDS[kind] : 'kindOther');
+
+function legend(first, { words, format }) {
+	const entry = (at, name, value) =>
+		h('div', null, h('dt', { class: `key-${at}` }, words.t(name)), h('dd', null, format.bitRate(value)));
+	return h('dl', { class: 'legend' }, entry(0, 'receiving', first.rx_bytes_per_s), entry(1, 'sending', first.tx_bytes_per_s));
+}
+
+function networkChart(model, first) {
+	const { words, format } = model.say;
+	const lines = [
+		{ series: 'network.rx_bytes_per_s', name: words.t('receiving') },
+		{ series: 'network.tx_bytes_per_s', name: words.t('sending') },
+	];
+	const current = first.rx_bytes_per_s ?? first.tx_bytes_per_s;
+	return chartView({ id: 'sec-network', title: words.t('network'), current, format: format.bitRate, lines }, model);
+}
+
+// The interfaces after the first have no history: their rates as they are.
+function others(rest, { words, format }) {
+	const row = (i) => ({ name: i.name, value: `↓ ${format.bitRate(i.rx_bytes_per_s)}, ↑ ${format.bitRate(i.tx_bytes_per_s)}` });
+	return rest.length ? pairs(rest.map(row), words) : null;
+}
+
+export function networkView(model) {
+	const { words } = model.say;
+	const all = model.status.network;
+	const id = 'sec-network';
+	const title = words.t('network');
+	const level = sectionLevel(model, 'network');
+	if (!all?.length) {
+		const text = words.t(all ? 'noInterface' : 'noData');
+		return metric(model, { id, title, figure: null, level }, h('p', null, text));
+	}
+	const [first, ...rest] = all;
+	return metric(
+		model,
+		{ id, title, figure: null, level },
+		h('p', null, `${interfaceKind(first.kind, words)}, ${first.name}`),
+		legend(first, model.say),
+		networkChart(model, first),
+		others(rest, model.say),
+	);
+}
+
+function meter(value, level) {
+	const fill = h('span', { width: `${isNumber(value) ? Math.min(Math.max(value, 0), 100) : 0}%` });
+	return h('span', { class: level ? `meter ${level}` : 'meter', 'aria-hidden': 'true' }, fill);
+}
+
+function diskBody(model, disk, id, level) {
+	const { words, format } = model.say;
+	const sizes = { used: format.size(disk.used_bytes), total: format.size(disk.total_bytes), free: format.size(disk.available_bytes) };
+	// The agent's percentage leaves out the reserved blocks; the chart counts the same way.
+	const whole = (disk.used_bytes ?? 0) + (disk.available_bytes ?? NaN);
+	const spec = { id, title: words.t('diskNamed', { mount: disk.mount }), current: disk.used_pct, format: format.percent, top: 100 };
+	const chart = { ...spec, scale: (bytes) => shareOf(bytes, whole), lines: [{ series: diskSeries(disk.mount) }] };
+	const rates = { read: format.byteRate(disk.read_bytes_per_s), write: format.byteRate(disk.write_bytes_per_s) };
+	return [
+		h('p', null, words.t('diskUse', sizes)),
+		meter(disk.used_pct, level),
+		h('p', null, words.t('diskActivity', rates)),
+		whole > 0 ? chartView(chart, model) : null,
+	];
+}
+
+export function disksView(model) {
+	const { words, format } = model.say;
+	const disks = model.status.disks;
+	if (!disks?.length) {
+		const text = words.t(disks ? 'noDisks' : 'noData');
+		const level = sectionLevel(model, 'disks');
+		return [metric(model, { id: 'sec-disk-0', title: words.t('disk'), figure: null, level }, h('p', null, text))];
+	}
+	return disks.map((disk, at) => {
+		const id = `sec-disk-${at}`;
+		const level = sectionLevel(model, 'disks', (p) => p.subject === disk.mount);
+		const title = words.t('diskNamed', { mount: disk.mount });
+		const figure = format.percent(disk.used_pct);
+		return metric(model, { id, title, figure, level }, diskBody(model, disk, id, level));
+	});
+}
+
+const SENSORS = { cpu: 'sensorCpu', memory: 'sensorMemory', storage: 'sensorStorage', battery: 'sensorBattery', charger: 'sensorCharger' };
+
+// A sensor is named for what it measures; the kernel's name tells apart two of the same kind.
+function sensorRows(sensors, { words, format }) {
+	const alone = (kind) => sensors.filter((s) => s.kind === kind).length === 1;
+	return sensors.map((s) => {
+		const known = Object.hasOwn(SENSORS, s.kind) ? words.t(SENSORS[s.kind]) : null;
+		const name = known === null ? s.name : alone(s.kind) ? known : `${known} (${s.name})`;
+		return { name, value: format.temperature(s.temperature_c) };
+	});
+}
+
+export function temperatureView(model) {
+	const { words, format } = model.say;
+	const { temperatures: sensors, cpu } = model.status;
+	const id = 'sec-temperatures';
+	const title = words.t('temperature');
+	const level = sectionLevel(model, 'temperatures');
+	if (!sensors?.length) {
+		const figure = sensors ? null : words.t('noData');
+		return metric(model, { id, title, figure, level }, sensors ? h('p', null, words.t('noSensors')) : null);
+	}
+	const spec = { id, title, current: cpu.temperature_c, format: format.temperature, top: 100 };
+	// Without a processor sensor there is no headline figure: each sensor says its own below.
+	const figure = isNumber(cpu.temperature_c) ? format.temperature(cpu.temperature_c) : null;
+	return metric(
+		model,
+		{ id, title, figure, level },
+		pairs(sensorRows(sensors, model.say), words),
+		chartView({ ...spec, lines: [{ series: 'cpu.temperature_c' }] }, model),
+	);
+}
