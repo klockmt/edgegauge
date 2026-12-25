@@ -3,16 +3,16 @@ import { h } from './dom.js';
 import { isNumber } from './format.js';
 import { diskSeries } from './series.js';
 import { chartView } from './view-chart.js';
-import { icon, levelTag, levelWord, pairs, sectionLevel } from './view-parts.js';
+import { levelTag, pairs, sectionLevel } from './view-parts.js';
 
+// The sign and its word sit by the title; the figure only takes the level's colour.
 function head(id, title, figure, level, words) {
-	const sign = level ? h('span', { class: 'sr-only' }, `${levelWord(level, words)}: `) : null;
 	return h(
 		'div',
 		{ class: level ? `head ${level}` : 'head' },
 		h('h2', { id: `${id}-title` }, title),
 		levelTag(level, words),
-		figure === null ? null : h('p', { class: 'value' }, level ? icon(level) : null, sign, figure),
+		figure === null ? null : h('p', { class: 'value' }, figure),
 	);
 }
 
