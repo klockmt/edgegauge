@@ -77,6 +77,8 @@ All notable changes to this project are written here, in the form of
   keeps an answer near 1 MB.
 - History requests are answered one at a time, so that many of them do not add up in memory and the
   sample waits behind one at most.
+- Each connection's send buffer is 64 KiB: the kernel grew it to 2.5 MB, so answers left unread
+  filled the service's memory.
 - The service no longer sees tailscaled's socket, and a crash of it leaves no core dump.
 - An adapter named after its MAC address (`enx001122334455`) is shown as `enx`, in the interfaces
   and in a temperature sensor named after it, so that no MAC address reaches the API or the page.

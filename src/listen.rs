@@ -7,7 +7,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
@@ -17,6 +17,12 @@ use crate::server::connections::{self, Gate};
 use crate::server::{self, AllowedHosts, Source};
 use crate::tailnet::Tailnet;
 
+/// The send buffer of each connection. Left alone the kernel grows it to some 2.5 MB, and what a
+/// client does not read sits there, counted in the service's memory: 24 such connections took 60 MB.
+/// This still sends 300 kB/s to a client 200 ms away.
+const SEND_BUFFER: u32 = 64 * 1024;
+/// Connections waiting to be accepted.
+const BACKLOG: u32 = 128;
 /// How soon an address that came or went is noticed.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 
@@ -73,8 +79,21 @@ impl Door {
 }
 
 async fn bind(address: SocketAddr) -> io::Result<TcpListener> {
-    let listener = TcpListener::bind(address).await;
+    let listener = listener(address);
     listener.map_err(|e| io::Error::new(e.kind(), format!("listen on {address}: {e}")))
+}
+
+/// Accepted connections take the buffer's size after their listener.
+fn listener(address: SocketAddr) -> io::Result<TcpListener> {
+    let socket = match address {
+        SocketAddr::V4(_) => TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => TcpSocket::new_v6()?,
+    };
+    // So that a restart can take the port while its old connections are still closing.
+    socket.set_reuseaddr(true)?;
+    socket.set_send_buffer_size(SEND_BUFFER)?;
+    socket.bind(address)?;
+    socket.listen(BACKLOG)
 }
 
 /// The server of one address, closed when dropped.

@@ -203,3 +203,15 @@ async fn takes_a_given_address_at_once_and_a_tailnet_one_later() {
     let error = Door::at(gone, 0).await.unwrap_err().to_string();
     assert!(error.starts_with("listen on 192.0.2.1:0: "), "{error}");
 }
+
+/// What a client does not read waits in the kernel, in the service's memory.
+#[tokio::test]
+async fn keeps_little_of_an_unread_answer_in_the_kernel() {
+    let listener = bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let _client = TcpStream::connect(address).await.unwrap();
+    let (accepted, _) = listener.accept().await.unwrap();
+    let accepted = TcpSocket::from_std_stream(accepted.into_std().unwrap());
+    // The kernel answers with double what was asked for, for its own bookkeeping.
+    assert_eq!(accepted.send_buffer_size().unwrap(), 2 * SEND_BUFFER);
+}
