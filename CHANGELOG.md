@@ -82,3 +82,5 @@ All notable changes to this project are written here, in the form of
 
 - A history request while plugins held all the service's tasks ended the agent: the thread that
   reads the files is now made at start and kept.
+- A port taken by another program no longer ends the agent, and with it the sampling: it is said
+  once and tried again every 5 s.

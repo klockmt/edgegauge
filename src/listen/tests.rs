@@ -81,8 +81,7 @@ fn following(tailnet: &FakeTailnet, port: u16) -> Open {
     let mut tailnet = tailnet.clone();
     let every = Duration::from_millis(5);
     Open(tokio::spawn(async move {
-        let followed = follow(&mut tailnet, port, Arc::new(service()), every).await;
-        panic!("stopped following: {followed:?}");
+        follow(&mut tailnet, port, Arc::new(service()), every).await;
     }))
 }
 
@@ -143,31 +142,39 @@ fn keeps_what_is_open_when_the_addresses_cannot_be_read() {
 }
 
 #[test]
-fn remembers_that_it_has_said_it_waits() {
-    let (none, one) = (
-        BTreeSet::new(),
-        BTreeSet::from(["127.0.0.2".parse().unwrap()]),
+fn remembers_what_it_has_said() {
+    let address: IpAddr = "127.0.0.2".parse().unwrap();
+    let mut following = Following::default();
+    following.say_waiting(&BTreeSet::new());
+    assert!(
+        following.waiting,
+        "said, and not again until there is an address"
     );
-    let mut had_one = true;
-    say_waiting(&none, &mut had_one);
-    assert!(!had_one, "said, and not again until there is an address");
-    say_waiting(&one, &mut had_one);
-    assert!(had_one);
+    following.say_waiting(&BTreeSet::from([address]));
+    assert!(!following.waiting);
+    following.not_had(address, &io::Error::from(ErrorKind::AddrNotAvailable));
+    assert!(following.taken.is_empty(), "it only left");
+    following.not_had(address, &io::Error::from(ErrorKind::AddrInUse));
+    assert!(following.taken.contains(&address));
+    following.close_gone(&BTreeSet::new());
+    assert!(
+        following.taken.is_empty(),
+        "to be said again if it comes back"
+    );
 }
 
 #[tokio::test]
-async fn gives_up_on_a_port_in_use() {
+async fn keeps_looking_while_another_program_holds_the_port() {
     let taken = std::net::TcpListener::bind("127.0.0.2:0").unwrap();
     let port = taken.local_addr().unwrap().port();
-    let mut tailnet = FakeTailnet::default();
-    tailnet.set(&["127.0.0.2"]);
-    let every = Duration::from_millis(5);
-    let followed = follow(&mut tailnet, port, Arc::new(service()), every).await;
-    let error = followed.unwrap_err().to_string();
-    assert!(
-        error.starts_with(&format!("listen on 127.0.0.2:{port}: ")),
-        "{error}"
-    );
+    let tailnet = FakeTailnet::default();
+    tailnet.set(&["127.0.0.2", "127.0.0.3"]);
+    let _following = following(&tailnet, port);
+    until("127.0.0.3", port, OK).await;
+    sleep(Duration::from_millis(30)).await;
+    assert_eq!(get("127.0.0.3", port, "moto").await.as_deref(), OK);
+    drop(taken);
+    until("127.0.0.2", port, OK).await;
 }
 
 #[tokio::test]
