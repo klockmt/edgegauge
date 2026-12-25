@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use jiff::tz::TimeZone;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 use tokio::time::MissedTickBehavior;
 
 use crate::api::{
@@ -64,7 +64,10 @@ pub struct Agent {
     config: Config,
     zone: TimeZone,
     core: Mutex<Core>,
-    kept: Mutex<Kept>,
+    kept: Arc<Mutex<Kept>>,
+    /// One history question is answered at a time: each weighs memory, and the sample waits for
+    /// `kept` behind it.
+    questions: Arc<Semaphore>,
 }
 
 /// What goes to the disk and comes back, apart from [`Core`] so that a status request never waits
@@ -117,7 +120,8 @@ impl Agent {
             config,
             zone: TimeZone::system(),
             core: Mutex::new(core),
-            kept: Mutex::new(kept),
+            kept: Arc::new(Mutex::new(kept)),
+            questions: Arc::new(Semaphore::new(1)),
         };
         (Arc::new(agent), sampler)
     }
@@ -168,13 +172,12 @@ impl Agent {
     }
 
     async fn history_at(&self, query: HistoryQuery, now: Moment) -> Option<HistoryAnswer> {
-        let kept = self.kept.lock().await;
-        let range = query.range(now.unix_s());
-        let series = kept.history.as_ref()?.query(&query.series, range).await;
-        let series = series
-            .inspect_err(|e| log::error("history_query_failed", e))
-            .ok()?;
-        Some(HistoryAnswer::new(range, series))
+        let turn = self.questions.clone().acquire_owned().await.ok()?;
+        let kept = self.kept.clone().lock_owned().await;
+        // A task of its own: a client that leaves must not let the next question start while the
+        // files are still being read for this one.
+        let answering = tokio::spawn(answer_history(kept, turn, query, now));
+        answering.await.ok()?
     }
 
     /// Writes what the history still holds in memory. Called before stopping.
@@ -186,6 +189,20 @@ impl Agent {
             log::error("history_flush_failed", &error);
         }
     }
+}
+
+async fn answer_history(
+    kept: OwnedMutexGuard<Kept>,
+    _turn: OwnedSemaphorePermit,
+    query: HistoryQuery,
+    now: Moment,
+) -> Option<HistoryAnswer> {
+    let range = query.range(now.unix_s());
+    let series = kept.history.as_ref()?.query(&query.series, range).await;
+    let series = series
+        .inspect_err(|e| log::error("history_query_failed", e))
+        .ok()?;
+    Some(HistoryAnswer::new(range, series))
 }
 
 impl Core {

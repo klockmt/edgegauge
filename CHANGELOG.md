@@ -75,3 +75,5 @@ All notable changes to this project are written here, in the form of
   descriptors or keep the page out with requests it never finishes or answers it never reads.
 - A history request takes at most 1000 points (before: 10000) and names each series once, which
   keeps an answer near 1 MB.
+- History requests are answered one at a time, so that many of them do not add up in memory and the
+  sample waits behind one at most.

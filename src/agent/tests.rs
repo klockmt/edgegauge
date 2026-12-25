@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 
 use tokio::task::JoinHandle;
@@ -268,4 +269,57 @@ async fn answers_at_once_while_the_history_hangs_on_the_disk() {
     stuck.agent.flush().await;
     drop(stuck.agent);
     assert_eq!(recorded_power(&config(&dir, ""), start).await, 31);
+}
+
+/// A history request of its own task, which counts itself when answered.
+fn ask_aside(agent: &Arc<Agent>, answered: &Arc<AtomicUsize>) -> JoinHandle<()> {
+    let (agent, answered) = (agent.clone(), answered.clone());
+    tokio::spawn(async move {
+        let pairs = [("series", "cpu.usage_pct"), ("period", "7d")];
+        let pairs = pairs.map(|(k, v)| (k.to_owned(), v.to_owned()));
+        let query = HistoryQuery::parse(&pairs).unwrap();
+        assert!(agent.history_at(query, Moment::now()).await.is_some());
+        answered.fetch_add(1, Ordering::SeqCst);
+    })
+}
+
+#[tokio::test]
+async fn lets_one_history_question_at_most_stand_before_the_sample() {
+    let dir = TempDir::new("agent");
+    let (agent, _) = agent(&dir, "");
+    let answered = Arc::new(AtomicUsize::new(0));
+    let kept = agent.kept.lock().await;
+    let asking: Vec<_> = (0..5).map(|_| ask_aside(&agent, &answered)).collect();
+    tokio::task::yield_now().await;
+    let (sampler, seen) = (agent.clone(), answered.clone());
+    let sample = tokio::spawn(async move {
+        let _kept = sampler.kept.lock().await;
+        seen.load(Ordering::SeqCst)
+    });
+    tokio::task::yield_now().await;
+    drop(kept);
+    let before_the_sample = sample.await.unwrap();
+    assert!(
+        before_the_sample <= 1,
+        "{before_the_sample} questions first"
+    );
+    for asked in asking {
+        asked.await.unwrap();
+    }
+    assert_eq!(answered.load(Ordering::SeqCst), 5);
+}
+
+#[tokio::test]
+async fn keeps_the_turn_until_the_files_are_read_though_the_client_left() {
+    let dir = TempDir::new("agent");
+    let (agent, _) = agent(&dir, "");
+    let answered = Arc::new(AtomicUsize::new(0));
+    let asked = ask_aside(&agent, &answered);
+    // Once for the request, which starts the task that reads.
+    tokio::task::yield_now().await;
+    asked.abort();
+    assert!(asked.await.unwrap_err().is_cancelled());
+    assert_eq!(agent.questions.available_permits(), 0, "still reading");
+    let next = timeout(Duration::from_secs(5), agent.questions.acquire()).await;
+    assert!(next.unwrap().is_ok(), "and the turn comes back");
 }
