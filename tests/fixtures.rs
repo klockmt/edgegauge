@@ -107,8 +107,20 @@ fn the_phone_report_is_valid_and_is_what_the_status_shows() {
     assert_eq!(derived, declared);
 }
 
+/// A lot may add a `status-*.json` or `plugin-*.json` without editing this file.
 #[test]
-fn there_is_no_fixture_that_goes_unchecked() {
-    let count = std::fs::read_dir(path("")).unwrap().count();
-    assert_eq!(count, STATES.len() + Period::ALL.len() + 1);
+fn every_other_fixture_parses_as_what_its_name_says() {
+    for entry in std::fs::read_dir(path("")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        if name.starts_with("status-") {
+            let status: Status = round_trip(&name);
+            assert_eq!(status.state, State::of(&status.problems), "{name}");
+        } else if name.starts_with("plugin-") {
+            let report: Report = round_trip(&name);
+            assert_eq!(report.check(), Ok(()), "{name}");
+        } else {
+            let periods = Period::ALL.map(|p| format!("history-{}.json", p.name()));
+            assert!(periods.contains(&name), "{name}: not a kind of fixture");
+        }
+    }
 }
