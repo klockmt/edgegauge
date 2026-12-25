@@ -2,4 +2,5 @@
 
 pub mod api;
 pub mod plugin_format;
+pub mod query;
 pub mod series;
