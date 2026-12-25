@@ -1,20 +1,25 @@
 // The geometry of a chart: a panel of round lamps, some of them lit. A null is a gap.
 import { isNumber } from './format.js';
 
-export const ROWS = 18;
+// 20 steps from the bottom to the top: on a scale of 100 each row is 5, and every guide falls on one.
+export const ROWS = 21;
 // Of each half of a mirrored chart.
 export const HALF_ROWS = 14;
 const DEFAULT_COLUMNS = 88;
 const LAMP_PX = 4;
 
+/** The rows a scale of 100 is read by, and the columns their labels take. */
+export const GUIDES = [80, 60, 40, 20];
+export const GUTTER = 6;
+
 /**
- * How many columns of lamps fit a panel this wide, its margin of one lamp left out; a usual phone's
- * before it was measured.
+ * How many columns of lamps fit a panel this wide, its margin of one lamp and the `gutter` of its
+ * labels left out; a usual phone's before it was measured.
  * @example columnsFor(360) // 88
  */
-export function columnsFor(widthPx) {
-	if (!(widthPx > 0)) return DEFAULT_COLUMNS;
-	return Math.min(Math.max(Math.round(widthPx / LAMP_PX) - 2, 30), 300);
+export function columnsFor(widthPx, gutter = 0) {
+	if (!(widthPx > 0)) return DEFAULT_COLUMNS - gutter;
+	return Math.min(Math.max(Math.round(widthPx / LAMP_PX) - 2 - gutter, 30), 300);
 }
 
 // Between two points the straight line, and next to a gap the nearest point.
@@ -51,7 +56,7 @@ function joined(span, before) {
 
 /**
  * The lamps `[column, row]` a line of values lights.
- * @example lineLamps([0, 100], 100, 2) // [[0, 17], [1, 0], [1, 1], … [1, 16]]
+ * @example lineLamps([0, 100], 100, 2) // [[0, 20], [1, 0], [1, 1], … [1, 19]]
  */
 export function lineLamps(values, top, columns, rows = ROWS) {
 	const spans = columnValues(values, columns).map((held) => spanOf(held, top, rows));
@@ -74,8 +79,15 @@ export const hanging = (lit, rows) => lit.map(([column, row]) => [column, rows -
 /** Each lamp is a stroke of no length, which the round line cap draws as a dot. */
 export const lampsPath = (lit) => lit.map(([column, row]) => `M${column}.5 ${row}.5h.01`).join('');
 
+const rowPath = (row, columns) => `M.5 ${row}.5H${columns}`;
+
 /** Every row of the panel as one line; its dashes draw the lamps that are off. */
-export const panelPath = (columns, rows = ROWS) => Array.from({ length: rows }, (_, row) => `M.5 ${row}.5H${columns}`).join('');
+export const panelPath = (columns, rows = ROWS) => Array.from({ length: rows }, (_, row) => rowPath(row, columns)).join('');
+
+/** The row of a guide on a scale of 100. */
+export const guideRow = (guide) => rowOf(guide, 100, ROWS);
+
+export const guidesPath = (columns) => GUIDES.map((guide) => rowPath(guideRow(guide), columns)).join('');
 
 /**
  * The lowest and the highest value recorded, peaks included, or null with nothing recorded.

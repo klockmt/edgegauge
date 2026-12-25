@@ -33,6 +33,7 @@
 	--focus: #a2bcff;
 	--panel: #0a0d0b;
 	--off: #1b231e;
+	--guide: #56705f;
 	--lit: #7fe0a0;
 	--edge: min(1rem, 4.5vw);
 	--bar-height: 4rem;
@@ -57,6 +58,7 @@
 		--focus: #2250c8;
 		--panel: #edf2ee;
 		--off: #d3dcd5;
+		--guide: #7f9686;
 		--lit: #14733a;
 	}
 }
@@ -163,6 +165,9 @@ button.row:focus-visible { outline-offset: -3px; }
 .plot { display: block; width: 100%; height: auto; margin: .375rem 0; background: var(--panel); outline: 1px solid var(--hairline); }
 .plot path { fill: none; stroke-linecap: round; }
 .off { stroke: var(--off); stroke-width: .5; stroke-dasharray: .01 .99; }
+.guide { stroke: var(--guide); stroke-width: .5; stroke-dasharray: .01 .99; }
+/* In lamps, not rem: the labels must fit between the rows they name. */
+.guide-label { fill: var(--weak); font-size: 2.75px; text-anchor: end; dominant-baseline: central; }
 .line { stroke: var(--lit); stroke-width: .8; }
 /* The second line also differs by its place: it hangs from the middle. */
 .line-1 { stroke: var(--focus); }

@@ -49,6 +49,7 @@ for (const [theme, colour] of [['dark', dark], ['light', light]]) {
 				assert.ok(measured >= 4.5, `${ink} on ${ground}: ${measured.toFixed(2)}`);
 			}
 		}
+		assert.ok(ratio(colour.weak, colour.panel) >= 4.5, 'the labels of a chart');
 		assert.ok(ratio(colour.page, colour.strong) >= 4.5, 'the chosen period');
 	});
 
@@ -61,6 +62,6 @@ for (const [theme, colour] of [['dark', dark], ['light', light]]) {
 }
 
 test('the light theme redefines every colour of the dark one', () => {
-	assert.ok(Object.keys(dark).length >= 16);
+	assert.ok(Object.keys(dark).length >= 17);
 	assert.deepEqual(Object.keys(light).sort(), Object.keys(dark).sort());
 });

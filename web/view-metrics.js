@@ -34,7 +34,7 @@ export function cpuView(model) {
 	const { cpu } = model.status;
 	const { words, format } = model.say;
 	const title = words.t('cpu');
-	const spec = { id: 'sec-cpu', title, current: cpu.usage_pct, format: format.percent, top: 100 };
+	const spec = { id: 'sec-cpu', title, current: cpu.usage_pct, format: format.percent, top: 100, guides: true };
 	return metric(
 		model,
 		{ id: 'sec-cpu', title, figure: format.percent(cpu.usage_pct), level: sectionLevel(model, 'cpu') },
@@ -62,7 +62,7 @@ export function memoryView(model) {
 	const current = shareOf(memory.used_bytes, memory.total_bytes);
 	const title = words.t('memory');
 	const scale = (bytes) => shareOf(bytes, memory.total_bytes);
-	const spec = { id: 'sec-memory', title, current, format: format.percent, top: 100, scale };
+	const spec = { id: 'sec-memory', title, current, format: format.percent, top: 100, guides: true, scale };
 	return metric(
 		model,
 		{ id: 'sec-memory', title, figure: format.percent(current), level: sectionLevel(model, 'memory') },
@@ -138,7 +138,7 @@ function diskBody(model, disk, id, level) {
 	const { words, format } = model.say;
 	// The agent's percentage leaves out the reserved blocks; the chart counts the same way.
 	const whole = (disk.used_bytes ?? 0) + (disk.available_bytes ?? NaN);
-	const spec = { id, title: words.t('diskNamed', { mount: disk.mount }), current: disk.used_pct, format: format.percent, top: 100 };
+	const spec = { id, title: words.t('diskNamed', { mount: disk.mount }), current: disk.used_pct, format: format.percent, top: 100, guides: true };
 	const chart = { ...spec, scale: (bytes) => shareOf(bytes, whole), lines: [{ series: diskSeries(disk.mount) }] };
 	return [
 		meter(disk.used_pct, level),

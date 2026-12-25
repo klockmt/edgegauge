@@ -1,5 +1,6 @@
 // A chart of the history: lit lamps with gaps, the lowest-to-highest band, and the range as text.
-import { bandLamps, columnsFor, extent, firstRecorded, HALF_ROWS, hanging, lampsPath, lineLamps, niceTop, panelPath, ROWS } from './chart.js';
+import { bandLamps, columnsFor, extent, firstRecorded, lampsPath, lineLamps, niceTop, panelPath, ROWS } from './chart.js';
+import { GUIDES, guideRow, guidesPath, GUTTER, HALF_ROWS, hanging } from './chart.js';
 import { isNumber } from './format.js';
 import { h } from './dom.js';
 
@@ -39,17 +40,24 @@ function litBy(line, spec, top, columns) {
 	return line.at ? hanging(lit, 2 * HALF_ROWS) : lit;
 }
 
+// The rows of 20, 40, 60 and 80, brighter and with their figure on the left.
+function guides(spec, columns) {
+	const label = (guide) => h('text', { class: 'guide-label', x: -1, y: guideRow(guide) + 0.5 }, spec.format(guide));
+	return [h('path', { class: 'guide', d: guidesPath(columns) }), GUIDES.map(label)];
+}
+
 function drawing(spec, lines, top, model) {
 	const band = lines.length === 1 && model.history.step >= BAND_FROM_STEP_S;
-	const columns = columnsFor(model.plotWidths.get(spec.id));
+	const gutter = spec.guides ? GUTTER : 0;
+	const columns = columnsFor(model.plotWidths.get(spec.id), gutter);
 	const paths = lines.flatMap((line) => [
 		band ? h('path', { class: 'spread', d: lampsPath(bandLamps(line.data.min, line.data.max, top, columns)) }) : null,
 		h('path', { class: `line line-${line.at}`, d: lampsPath(litBy(line, spec, top, columns)) }),
 	]);
 	const rows = spec.mirrored ? 2 * HALF_ROWS : ROWS;
-	const attrs = { class: 'plot', viewBox: `-1 -1 ${columns + 2} ${rows + 2}`, role: 'img' };
+	const attrs = { class: 'plot', viewBox: `${-1 - gutter} -1 ${columns + 2 + gutter} ${rows + 2}`, role: 'img' };
 	const off = h('path', { class: 'off', d: panelPath(columns, rows) });
-	return h('svg', { ...attrs, 'aria-label': labelOf(spec, lines, model) }, off, paths);
+	return h('svg', { ...attrs, 'aria-label': labelOf(spec, lines, model) }, off, spec.guides ? guides(spec, columns) : null, paths);
 }
 
 function scaleAxis(spec, lines, top, words) {
@@ -99,8 +107,8 @@ function recorded(spec, model) {
 }
 
 /**
- * `spec`: `{ id, title, current, format, top?, floor?, scale?, mirrored?, lines: [{ series, name? }] }`. A
- * figure that was never read gets no chart at all.
+ * `spec`: `{ id, title, current, format, top?, floor?, scale?, mirrored?, guides?, lines: [{ series, name? }] }`,
+ * `guides` only on a scale of 100. A figure that was never read gets no chart at all.
  */
 export function chartView(spec, model) {
 	const lines = recorded(spec, model);
