@@ -77,3 +77,8 @@ All notable changes to this project are written here, in the form of
   keeps an answer near 1 MB.
 - History requests are answered one at a time, so that many of them do not add up in memory and the
   sample waits behind one at most.
+
+### Fixed
+
+- A history request while plugins held all the service's tasks ended the agent: the thread that
+  reads the files is now made at start and kept.
