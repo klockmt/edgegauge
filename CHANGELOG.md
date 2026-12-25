@@ -58,3 +58,5 @@ All notable changes to this project are written here, in the form of
 - The Wi-Fi chip of a Qualcomm phone is asked its temperature at most every 9 s.
 - `serve --address tailnet` listens on the addresses of `tailscale0`, IPv4 and IPv6, waits for them,
   follows them when they change and never listens anywhere else; sampling starts without them.
+- A sandboxed systemd service, with its user (`sysusers.d`) and `/run/edgegauge/metrics.d`
+  (`tmpfiles.d`), in `packaging/`, and the configuration of a phone in `config/phone.toml`.

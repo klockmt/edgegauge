@@ -1,0 +1,59 @@
+[Unit]
+Description=edgegauge, read-only monitoring agent
+
+[Service]
+Type=exec
+# Found in /usr/local/bin (installed by hand) or /usr/bin (packaged).
+ExecStart=edgegauge serve --address tailnet --config /etc/edgegauge/config.toml
+Restart=on-failure
+RestartSec=5s
+# SIGTERM writes the history's last block.
+TimeoutStopSec=30s
+
+# The user of sysusers.d/edgegauge.conf when there is one, which a system without NSS needs.
+DynamicUser=yes
+StateDirectory=edgegauge
+StateDirectoryMode=0700
+UMask=0077
+
+# The agent and its plugins together.
+MemoryHigh=96M
+MemoryMax=128M
+TasksMax=128
+CPUQuota=50%
+# A plugin that is killed for memory is reported as failed; the agent goes on.
+OOMPolicy=continue
+
+# No ProtectProc= or ProcSubset=: the processes and /proc/stat are figures. Not ProtectHome=yes,
+# which hides the disk of /home, nor PrivateUsers=, which makes every process's user "nobody".
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+# AF_UNIX for D-Bus, AF_NETLINK to list the interfaces' addresses.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+# The tailnet, and this machine itself for plugins that ask a local service.
+IPAddressDeny=any
+IPAddressAllow=localhost 100.64.0.0/10 fd7a:115c:a1e0::/48
+
+[Install]
+WantedBy=multi-user.target

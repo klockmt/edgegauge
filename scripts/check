@@ -10,4 +10,5 @@ scripts/test-check-page
 scripts/check-page .
 scripts/test-check-private
 scripts/check-private .
+scripts/test-packaging
 echo 'check: ok'

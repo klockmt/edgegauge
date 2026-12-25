@@ -2,6 +2,7 @@ use super::*;
 use crate::testing::TempDir;
 
 const EXAMPLE: &str = include_str!("../../config/edgegauge.example.toml");
+const PHONE: &str = include_str!("../../config/phone.toml");
 
 fn error(toml: &str) -> String {
     Config::parse(toml).unwrap_err().to_string()
@@ -15,6 +16,16 @@ fn needs_no_key() {
 #[test]
 fn the_example_shows_the_defaults() {
     assert_eq!(Config::parse(EXAMPLE).unwrap(), Config::default());
+}
+
+#[test]
+fn the_phones_names_what_it_cannot_lose() {
+    let phone = Config::parse(PHONE).unwrap();
+    assert_eq!(phone.machine.kind, Some(MachineKind::Phone));
+    assert_eq!(
+        phone.essential_services,
+        ["sshd.service", "tailscaled.service", "adguardhome.service"]
+    );
 }
 
 #[test]
