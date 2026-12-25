@@ -17,6 +17,7 @@ mod filesystems;
 mod machine;
 mod memory;
 mod mounts;
+mod names;
 mod network;
 mod processes;
 mod rates;

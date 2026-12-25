@@ -166,3 +166,15 @@ fn knows_nothing_without_the_directories() {
     assert_eq!(read(tree.root()), None);
     assert_eq!(of_cpu(&[]), None);
 }
+
+#[test]
+fn leaves_the_mac_address_out_of_a_sensor_named_after_an_adapter() {
+    let tree = Tree::new();
+    chip(&tree, 0, "enx001122334455", &[(1, "40000")]);
+    chip(&tree, 1, "enx66778899aabb", &[(1, "41000")]);
+    let sensors = read(tree.root()).expect("sensors");
+    assert_eq!(
+        shown(&sensors),
+        [("enx", Some(40.0)), ("enx 2", Some(41.0))]
+    );
+}

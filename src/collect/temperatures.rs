@@ -7,13 +7,13 @@
 //! On some chips a read is a command to the device: it takes milliseconds and can keep a drive
 //! from saving power. Those are asked at most every 9 s, and repeat their last value between.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 mod supplies;
 
-use super::files;
+use super::{files, names};
 use crate::api::{SensorKind, Temperature};
 
 const ZONES: &str = "sys/class/thermal";
@@ -73,7 +73,8 @@ impl TemperatureReader {
             sensors.extend(self.device(root, number, now));
         }
         sensors.extend(supplied);
-        Some(unique(sensors))
+        names::number_repeats(sensors.iter_mut().map(|sensor| &mut sensor.name));
+        Some(sensors)
     }
 
     /// The sensors of one hwmon device.
@@ -152,6 +153,8 @@ fn celsius(root: &Path, path: &str, per_degree: f64) -> Option<f64> {
 fn sensor(name: String, temperature_c: Option<f64>) -> Temperature {
     // A name is also the id of a history series, which takes no control character.
     let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    // A network adapter's sensor may carry the adapter's name, and so its MAC address.
+    let name = names::without_mac(&name);
     Temperature {
         kind: kind(&name.to_ascii_lowercase()),
         name,
@@ -182,20 +185,6 @@ fn kind(name: &str) -> SensorKind {
     } else {
         SensorKind::Other
     }
-}
-
-/// The second sensor of a name is `name 2`, and so on.
-fn unique(mut sensors: Vec<Temperature>) -> Vec<Temperature> {
-    let mut taken = HashSet::new();
-    for sensor in &mut sensors {
-        let name = sensor.name.clone();
-        let mut number = 1;
-        while !taken.insert(sensor.name.clone()) {
-            number += 1;
-            sensor.name = format!("{name} {number}");
-        }
-    }
-    sensors
 }
 
 #[cfg(test)]

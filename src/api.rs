@@ -196,6 +196,8 @@ pub enum InterfaceKind {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Interface {
+    /// As the system calls it, but for an adapter named after its MAC address, which is left out:
+    /// `enx`, `wlx` or `wwx`, numbered when there are several.
     pub name: String,
     pub kind: Option<InterfaceKind>,
     pub rx_bytes_per_s: Option<f64>,
