@@ -115,6 +115,30 @@ fn serves_the_machine_it_runs_on() {
 }
 
 #[test]
+fn prints_its_usage_for_help_and_does_nothing_else() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("help");
+    std::fs::create_dir_all(&dir).unwrap();
+    for args in [&["--help"][..], &["serve", "--help"], &["schema", "--help"]] {
+        let output = Command::new(PROGRAM)
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            text.contains("edgegauge serve") && text.contains("schema <dir>"),
+            "{args:?}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_dir(&dir).unwrap().count(),
+        0,
+        "help wrote something"
+    );
+}
+
+#[test]
 fn explains_itself_and_fails_on_a_bad_start() {
     let run = |args: &[&str]| Command::new(PROGRAM).args(args).output().unwrap();
     assert!(String::from_utf8_lossy(&run(&["help"]).stdout).contains("serve"));
