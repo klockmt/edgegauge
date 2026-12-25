@@ -27,3 +27,4 @@ All notable changes to this project are written here, in the form of
 - `--help` after any command prints the usage; `schema --help` no longer writes a `--help` directory.
 - In the demo each curve ends at the figure of the chosen state.
 - The check runs the page's tests with `node --test`; `web/tests/` is not embedded in the binary.
+- The history is kept on disk: four levels up to the configured limit, safe from power cuts.
