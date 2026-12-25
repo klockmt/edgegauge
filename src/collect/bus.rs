@@ -29,4 +29,5 @@ pub trait SystemBus: fmt::Debug + Send + Sync {
     /// The units of these names, whatever their state.
     fn states(&mut self, names: Vec<String>) -> Reply<'_, Vec<UnitState>>;
     fn restarts(&mut self, name: String) -> Reply<'_, Restarts>;
+    fn clock_synchronised(&mut self) -> Reply<'_, bool>;
 }

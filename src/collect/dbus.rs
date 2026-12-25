@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use rustix::time::{ClockId, clock_gettime};
 use zbus_systemd::systemd1::{ManagerProxy, ServiceProxy, UnitProxy};
+use zbus_systemd::timedate1::TimedatedProxy;
 use zbus_systemd::zbus::proxy::CacheProperties;
 use zbus_systemd::zbus::{self, Connection, connection};
 
@@ -99,6 +100,11 @@ fn since_monotonic(stamp_us: u64) -> Option<Duration> {
         .filter(|_| stamp_us > 0)
 }
 
+async fn synchronised(bus: &Connection) -> zbus::Result<bool> {
+    let proxy = TimedatedProxy::builder(bus).cache_properties(CacheProperties::No);
+    proxy.build().await?.ntp_synchronized().await
+}
+
 impl SystemBus for DBus {
     fn unsettled(&mut self) -> Reply<'_, Vec<UnitState>> {
         Box::pin(async move {
@@ -123,6 +129,14 @@ impl SystemBus for DBus {
             self.answer(reply)
         })
     }
+
+    fn clock_synchronised(&mut self) -> Reply<'_, bool> {
+        Box::pin(async move {
+            let bus = self.connection().await?;
+            let reply = synchronised(&bus).await;
+            self.answer(reply)
+        })
+    }
 }
 
 #[cfg(test)]
@@ -137,6 +151,7 @@ mod tests {
         assert_eq!(bus.unsettled().await, None);
         assert_eq!(bus.states(vec!["a.service".to_owned()]).await, None);
         assert_eq!(bus.restarts("a.service".to_owned()).await, None);
+        assert_eq!(bus.clock_synchronised().await, None);
     }
 
     #[test]

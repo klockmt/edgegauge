@@ -12,6 +12,8 @@ use crate::testing::TempDir;
 pub struct FakeBus {
     units: BTreeMap<String, (String, Restarts)>,
     pub down: bool,
+    pub clock: Option<bool>,
+    pub clock_asked: u32,
 }
 
 impl FakeBus {
@@ -53,6 +55,11 @@ impl SystemBus for FakeBus {
 
     fn restarts(&mut self, name: String) -> Reply<'_, Restarts> {
         self.reply(self.units.get(&name).map(|u| u.1))
+    }
+
+    fn clock_synchronised(&mut self) -> Reply<'_, bool> {
+        self.clock_asked += 1;
+        self.reply(self.clock)
     }
 }
 

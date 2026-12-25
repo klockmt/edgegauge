@@ -8,6 +8,7 @@
 //! - The future must be `Send`, and the call must end well within the sample interval.
 
 mod bus;
+mod clock;
 mod cpu;
 mod dbus;
 mod disks;
@@ -28,6 +29,7 @@ use std::path::{Path, PathBuf};
 
 use crate::api::{Container, Cpu, Disk, Interface, Machine, Memory, Process, Temperature};
 use bus::SystemBus;
+use clock::ClockSync;
 use cpu::CpuSampler;
 use dbus::DBus;
 use disks::DiskReader;
@@ -64,6 +66,7 @@ pub struct Collector {
     network: NetworkReader,
     processes: ProcessReader,
     failed: FailedServices,
+    clock: ClockSync,
 }
 
 impl Collector {
@@ -81,6 +84,7 @@ impl Collector {
             network: NetworkReader::default(),
             processes: ProcessReader::new(rustix::param::page_size() as u64),
             failed: FailedServices::default(),
+            clock: ClockSync::default(),
         }
     }
 
@@ -91,8 +95,10 @@ impl Collector {
     /// Reads the machine once.
     pub async fn read(&mut self) -> Reading {
         let failed_services = self.failed.read(&mut *self.bus).await;
+        let clock_synchronised = self.clock.read(&self.root, &mut *self.bus).await;
         Reading {
             failed_services,
+            clock_synchronised,
             ..self.read_files()
         }
     }
@@ -138,9 +144,11 @@ mod tests {
     #[tokio::test]
     async fn reads_the_parts_below_its_root() {
         let tree = testing::Tree::new();
-        tree.file("proc/loadavg", "1.00 2.00 3.00 1/2 3\n");
+        tree.file("proc/loadavg", "1.00 2.00 3.00 1/2 3\n")
+            .file("run/systemd/timesync/synchronized", "");
         let reading = Collector::new(tree.root()).read().await;
         assert_eq!(reading.cpu.load_15m, Some(3.0));
+        assert_eq!(reading.clock_synchronised, Some(true));
         assert_eq!(reading.failed_services, None, "no bus below this root");
     }
 }

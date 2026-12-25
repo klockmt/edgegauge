@@ -32,3 +32,4 @@ All notable changes to this project are written here, in the form of
 - Physical network interfaces and their speed, the one with the default route first.
 - The busiest processes, by their program name; command lines are never read.
 - Failed systemd units, a service stuck in a restart loop among them, read over D-Bus.
+- Whether the clock is synchronised, read without root.
