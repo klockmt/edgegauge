@@ -10,7 +10,7 @@ use crate::plugin_format::{Report, Sum};
 /// with the machine, such as containers that come and go.
 pub(super) const MAX_IDS_PER_PLUGIN: usize = 256;
 /// Of all plugins together, so that a new plugin id does not start the count again.
-pub(super) const MAX_IDS: usize = 2048;
+pub(super) const MAX_IDS: usize = 1024;
 
 /// The ids named so far, by plugin id. Forgotten when the agent stops.
 #[derive(Debug, Default)]

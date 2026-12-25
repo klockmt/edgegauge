@@ -68,7 +68,7 @@ fn stops_all_plugins_together_at_the_total() {
         budget.admit(&full).unwrap();
     }
     let error = budget.admit(&report("late", 0..1)).unwrap_err();
-    assert!(error.contains("they may name 2048"), "{error}");
+    assert!(error.contains("they may name 1024"), "{error}");
     budget.admit(&report("p0", 0..MAX_IDS_PER_PLUGIN)).unwrap();
     budget.admit(&report("late", 0..0)).unwrap();
 }
