@@ -85,7 +85,11 @@ export function reveal(document, id) {
 	const found = document.getElementById(id);
 	if (!found) return;
 	const fold = found.closest('details');
-	if (fold) fold.open = true;
+	if (fold) {
+		// Its full height must be there to scroll to.
+		if (!fold.open) fold.setAttribute('data-at-once', '');
+		fold.open = true;
+	}
 	const target = found.localName === 'details' ? found.querySelector('summary') : found;
 	target.scrollIntoView({ block: 'start' });
 	target.focus({ preventScroll: true });

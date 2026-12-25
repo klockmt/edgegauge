@@ -4,6 +4,7 @@ import { h, keepingFocus, patch, reveal } from './dom.js';
 import { createFormat } from './format.js';
 import { createHistory } from './history.js';
 import { modelOf, pageTitle } from './model.js';
+import { createMotion } from './motion.js';
 import { createSession } from './session.js';
 import { detailView } from './view.js';
 import { titleView } from './view-top.js';
@@ -18,6 +19,9 @@ const main = document.getElementById('detail');
 const periodBox = document.getElementById('period');
 // In em, so that a larger text size gives the phone's layout sooner.
 const wide = matchMedia('(min-width: 56.25em) and (min-height: 31.25em)');
+
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const motion = createMotion({ root: main, reduced: () => lessMotion.matches });
 
 let say = null;
 
@@ -46,10 +50,15 @@ function render(state) {
 	if (measurePlots()) patch(main, detailView(draw()));
 	main.classList.toggle('stale', model.old);
 	document.title = pageTitle(state.status);
+	motion.drawn(state.period, history.get(state.period));
 }
 
 const session = createSession({
-	request: async (signal) => readStatus(await fetchJson('api/v1/status', signal)),
+	request: async (signal) => {
+		const status = readStatus(await fetchJson('api/v1/status', signal));
+		motion.pulse(title.querySelector('.pixel'));
+		return status;
+	},
 	history,
 	draw: render,
 	hidden: () => document.hidden,
@@ -93,7 +102,13 @@ placePeriods();
 const sizes = new ResizeObserver(measure);
 [bar, periodBox].forEach((element) => sizes.observe(element));
 wide.addEventListener('change', placePeriods);
-periodBox.addEventListener('change', (event) => session.choose(event.target.value));
+const labelOfPeriod = (period) => periodBox.querySelector(`input[value="${period}"] + span`);
+periodBox.addEventListener('change', (event) => {
+	motion.choose(labelOfPeriod(session.state.period), event.target.nextElementSibling);
+	session.choose(event.target.value);
+});
+// A fold opened to show a problem opens at once; from then on it moves like the others.
+main.addEventListener('toggle', (event) => event.target.removeAttribute('data-at-once'), true);
 main.addEventListener('click', (event) => {
 	const button = event.target.closest('[data-goto]');
 	if (button) reveal(document, button.dataset.goto);

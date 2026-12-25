@@ -1,0 +1,84 @@
+// What moves on the page. Everything here only decorates a change that was already drawn, so a
+// browser that cannot do a part of it, or a person who asked for less motion, loses nothing.
+
+const EASE = 'cubic-bezier(.2, .7, .2, 1)';
+const MOST_POINTS = 6;
+
+/**
+ * How many points the history moved to the left between two answers; 0 when it did not, or when
+ * they have little in common. The last point before may still have been filling.
+ * @example shiftOf([1, 2, 3, 4], [2, 3, 4, 5]) // 1
+ */
+export function shiftOf(before, after) {
+	if (before.length !== after.length) return 0;
+	const same = (by) => before.slice(by, -1).every((value, i) => value === after[i]);
+	for (let by = 0; by <= Math.min(MOST_POINTS, before.length - 2); by += 1) if (same(by)) return by;
+	return 0;
+}
+
+/** The width of one point of the history, in columns of lamps. */
+export const pointColumns = (columns, points) => (columns - 1) / Math.max(1, points - 1);
+
+const firstSeries = (entry) => [...entry.series.values()].find((s) => s.mean.some((v) => v !== null))?.mean ?? [];
+
+class Motion {
+	period = null;
+	points = [];
+
+	constructor({ root, reduced }) {
+		Object.assign(this, { root, reduced });
+	}
+
+	animate(element, frames, options) {
+		if (!element || this.reduced()) return;
+		try {
+			element.animate(frames, { easing: EASE, ...options });
+		} catch {
+			// An older browser refuses a frame it does not know: the page is right without it.
+		}
+	}
+
+	/** After each drawing: a new period lights up from the left, a new point pushes the line. */
+	drawn(period, entry) {
+		if (entry.state !== 'ok') return;
+		const points = firstSeries(entry);
+		if (period !== this.period) this.sweep();
+		else if (points !== this.points) this.slide(shiftOf(this.points, points), points.length);
+		Object.assign(this, { period, points });
+	}
+
+	sweep() {
+		const frames = [{ clipPath: 'inset(0 100% 0 0) view-box' }, { clipPath: 'inset(0 0 0 0) view-box' }];
+		this.root.querySelectorAll('.lit').forEach((lit) => this.animate(lit, frames, { duration: 700 }));
+	}
+
+	slide(by, points) {
+		if (!by) return;
+		this.root.querySelectorAll('.lit').forEach((lit) => {
+			const away = by * pointColumns(Number(lit.getAttribute('data-columns')), points);
+			this.animate(lit, [{ transform: `translateX(${away}px)` }, { transform: 'none' }], { duration: 900 });
+		});
+	}
+
+	/** An answer came: the pixel lets go of a faint square. */
+	pulse(pixel) {
+		if (!pixel) return;
+		const { backgroundColor } = getComputedStyle(pixel);
+		const frames = [{ boxShadow: `0 0 0 0 ${backgroundColor}` }, { boxShadow: '0 0 0 .3rem transparent' }];
+		this.animate(pixel, frames, { duration: 800 });
+	}
+
+	/** The white block of the chosen period comes from where it was. */
+	choose(from, to) {
+		if (!from || !to || from === to) return;
+		const [a, b] = [from, to].map((element) => element.getBoundingClientRect());
+		const start = { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` };
+		this.animate(to, [start, { transform: 'none' }], { duration: 280, pseudoElement: '::before' });
+	}
+}
+
+/**
+ * `root` holds the charts, `reduced()` tells whether the person asked for less motion.
+ * @example createMotion({ root: main, reduced: () => query.matches }).drawn('1h', entry)
+ */
+export const createMotion = (ports) => new Motion(ports);

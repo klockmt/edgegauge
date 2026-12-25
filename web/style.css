@@ -244,14 +244,15 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 
 .period {
 	position: fixed; z-index: 3; left: var(--side); right: var(--side); bottom: calc(.875rem + env(safe-area-inset-bottom));
-	display: grid; grid-template-columns: repeat(auto-fit, minmax(4.4em, 1fr)); min-width: 0; max-width: 30rem; margin: 0 auto; padding: 0; background: var(--fill); border: 0;
+	display: grid; grid-template-columns: repeat(auto-fit, minmax(4.4em, 1fr)); min-width: 0; max-width: 30rem; margin: 0 auto; padding: 0; background: var(--fill); border: 0; isolation: isolate;
 }
 .period label { position: relative; display: grid; cursor: pointer; }
-.period input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.period span { min-height: max(46px, 1.75em); display: grid; place-items: center; color: var(--weak); font-weight: 700; }
+.period input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.period span { position: relative; min-height: max(46px, 1.75em); display: grid; place-items: center; color: var(--weak); font-weight: 700; }
 .period label:hover span { color: var(--strong); }
 /* Reverse video, as a terminal marks what is chosen. */
-.period input:checked + span { background: var(--strong); color: var(--page); }
+.period input:checked + span { color: var(--page); }
+.period input:checked + span::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--strong); }
 .period input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* A solid dock under the period control, so that rows do not show through around it. */
@@ -285,6 +286,17 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 }
 
 @media (prefers-reduced-motion: reduce) { summary > .icon { transition: none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+	:root { interpolate-size: allow-keywords; scroll-behavior: smooth; }
+	/* The cells of a gauge light or go out one after the other. */
+	.meter > span { transition: width .6s cubic-bezier(.2, .7, .2, 1); }
+	.period span { transition: color .2s; }
+	details:not([data-at-once]) { transition: padding-bottom .26s ease-out; }
+	details:not([data-at-once])::details-content { transition: height .26s ease-out, content-visibility .26s allow-discrete; }
+	details::details-content { height: 0; overflow: clip; overflow-clip-margin: .5rem; }
+	details[open]::details-content { height: auto; }
+}
 
 /* ---- wide ---- */
 

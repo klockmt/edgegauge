@@ -20,7 +20,6 @@ function note(model, key) {
 	let text = 'historyCollecting';
 	if (history.state === 'unavailable') text = 'historyNone';
 	else if (history.state === 'failed') text = 'historyFailed';
-	else if (history.state === 'loading') text = 'historyLoading';
 	return h('p', { key, class: 'note' }, say.words.t(text));
 }
 
@@ -57,10 +56,16 @@ function drawing(spec, lines, top, model) {
 		band ? h('path', { class: 'spread', d: lampsPath(bandLamps(line.data.min, line.data.max, top, columns)) }) : null,
 		h('path', { class: `line line-${line.at}`, d: lampsPath(litBy(line, spec, top, columns)) }),
 	]);
+	return panel(spec, columns, { role: 'img', 'aria-label': labelOf(spec, lines, model) }, paths);
+}
+
+// The lamps that are off, the guides, and in a group of their own the ones that are lit.
+function panel(spec, columns, attrs, paths) {
 	const rows = spec.mirrored ? MIRRORED_ROWS : ROWS;
-	const attrs = { class: 'plot', viewBox: `${-1 - GUTTER} -1 ${columns + 2 + GUTTER} ${rows + 2}`, role: 'img' };
+	const box = { class: 'plot', viewBox: `${-1 - GUTTER} -1 ${columns + 2 + GUTTER} ${rows + 2}` };
 	const off = h('path', { class: 'off', d: panelPath(columns, rows) });
-	return h('svg', { ...attrs, 'aria-label': labelOf(spec, lines, model) }, off, guidesView(spec, columns), paths);
+	const lit = h('g', { class: 'lit', 'data-columns': columns }, paths);
+	return h('svg', { ...box, ...attrs }, off, guidesView(spec, columns), lit);
 }
 
 function scaleAxis(spec, lines, top, words) {
@@ -101,6 +106,13 @@ function band(spec, lines, model) {
 	);
 }
 
+// While a period loads its panel is there, unlit, so that nothing below it jumps.
+function waiting(spec, model) {
+	const axis = (text) => h('div', { class: 'axis' }, h('span', null, text));
+	const plot = panel(spec, columnsFor(model.plotWidths.get(spec.id)), { 'aria-hidden': 'true' }, []);
+	return h('div', { key: `${spec.id}-chart`, class: 'band' }, axis(model.say.words.t('historyLoading')), plot, axis('\u00a0'));
+}
+
 function recorded(spec, model) {
 	const line = ({ series, name }, at) => {
 		const data = scaled(model.history.series.get(series), spec.scale ?? ((v) => v));
@@ -117,5 +129,6 @@ function recorded(spec, model) {
 export function chartView(spec, model) {
 	const lines = recorded(spec, model);
 	if (lines.length) return band(spec, lines, model);
-	return isNumber(spec.current) ? note(model, `${spec.id}-chart`) : null;
+	if (!isNumber(spec.current)) return null;
+	return model.history.state === 'loading' ? waiting(spec, model) : note(model, `${spec.id}-chart`);
 }
