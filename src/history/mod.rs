@@ -11,6 +11,9 @@
 //! The methods are `async` so that file work can move off the single thread with
 //! `tokio::task::spawn_blocking`; their futures must be `Send`.
 
+#[allow(dead_code)] // until the history uses it
+mod codec;
+
 use std::io;
 
 use crate::api::{HistoryInfo, Range, Series};
