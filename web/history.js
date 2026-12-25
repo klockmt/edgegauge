@@ -1,7 +1,7 @@
 // The history of each period, asked for as often as it can change and no more.
 import { historyUrls } from './series.js';
 
-const REFRESH_S = { '15min': 10, '1h': 60, '24h': 300, '7d': 300 };
+const REFRESH_S = { '10min': 10, '1h': 60, '24h': 300, '7d': 300 };
 const RETRY_S = 10;
 
 const emptyEntry = () => ({ state: 'loading', series: new Map(), step: 0, nextAt: 0, ids: '', busy: false });
@@ -23,6 +23,19 @@ async function load(entry, period, ids, { fetchJson, now }) {
 		entry.nextAt = now() + RETRY_S * 1000;
 	}
 	entry.busy = false;
+}
+
+/**
+ * What to draw: the period asked for, or while its first answer is on the way the one drawn before,
+ * so that no chart goes dark in between. The function returned takes `(period, entry)`.
+ * @example createHold()('1h', entry) // { period: '1h', entry }
+ */
+export function createHold() {
+	let drawn = null;
+	return (period, entry) => {
+		if (entry.state !== 'loading' || !drawn) drawn = { period, entry };
+		return drawn;
+	};
 }
 
 /**

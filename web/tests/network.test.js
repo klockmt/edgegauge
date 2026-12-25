@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fetchJson, readStatus } from '../agent.js';
-import { createHistory } from '../history.js';
+import { createHistory, createHold } from '../history.js';
 import { createPoller } from '../poll.js';
 import { historyUrls, MAX_SERIES, wantedSeries } from '../series.js';
 import { FakeTimers, fixture, settled } from './fakes.js';
@@ -117,7 +117,7 @@ test('stops at once, drops what is in flight and starts again', async () => {
 
 test('asks for the fixed series and each disk it can name', () => {
 	const status = { disks: [{ mount: '/' }, { mount: 'bad\nmount' }, { mount: 'x'.repeat(256) }, { mount: '' }] };
-	assert.deepEqual(wantedSeries(status).slice(5), ['disks.used_bytes:/']);
+	assert.deepEqual(wantedSeries(status).slice(5), ['disks.read_bytes_per_s:/', 'disks.write_bytes_per_s:/']);
 	assert.equal(wantedSeries({ disks: null }).length, 5);
 });
 
@@ -144,10 +144,10 @@ test('asks the history of a period only when it can have changed', async () => {
 	at = 60000;
 	await history.refresh('1h', ids);
 	await history.refresh('1h', ids.concat('disks.used_bytes:/'));
-	await history.refresh('15min', ids);
+	await history.refresh('10min', ids);
 	assert.equal(source.asked.length, 4);
 	history.expire();
-	await history.refresh('15min', ids);
+	await history.refresh('10min', ids);
 	assert.equal(source.asked.length, 5);
 });
 
@@ -166,4 +166,14 @@ test('keeps what it had when a request fails, and tells a missing history apart'
 	await history.refresh('1h', ['cpu.usage_pct']);
 	await settled();
 	assert.equal(history.get('1h').state, 'unavailable');
+});
+
+test('a period that loads leaves the one before on the page', () => {
+	const hold = createHold();
+	const [loading, hour, week] = [{ state: 'loading' }, { state: 'ok' }, { state: 'loading' }];
+	assert.equal(hold('1h', loading).entry, loading);
+	assert.equal(hold('1h', hour).entry, hour);
+	assert.deepEqual(hold('7d', week), { period: '1h', entry: hour });
+	week.state = 'failed';
+	assert.deepEqual(hold('7d', week), { period: '7d', entry: week });
 });

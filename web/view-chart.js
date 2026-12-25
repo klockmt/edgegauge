@@ -1,6 +1,6 @@
 // A chart of the history: lit lamps with gaps, the lowest-to-highest band, and the range as text.
-import { bandLamps, columnsFor, extent, firstRecorded, lampsPath, lineLamps, niceTop, panelPath, ROWS } from './chart.js';
-import { GUIDES, guideRow, guidesPath, GUTTER, HALF_ROWS, hanging, MIRRORED_ROWS } from './chart.js';
+import { bandLamps, columnsFor, extent, firstRecorded, lampsPath, litBy, niceTop, panelPath, ROWS } from './chart.js';
+import { GUIDES, guideRow, guidesPath, GUTTER, HALF_ROWS, MIRRORED_ROWS } from './chart.js';
 import { isNumber } from './format.js';
 import { h } from './dom.js';
 
@@ -20,7 +20,6 @@ function note(model, key) {
 	let text = 'historyCollecting';
 	if (history.state === 'unavailable') text = 'historyNone';
 	else if (history.state === 'failed') text = 'historyFailed';
-	else if (history.state === 'loading') text = 'historyLoading';
 	return h('p', { key, class: 'note' }, say.words.t(text));
 }
 
@@ -31,13 +30,6 @@ function labelOf(spec, lines, model) {
 	const part = (line) => [line.name, rangeOf(line.range, spec.format, words, 'chartLine')].filter(Boolean).join(' ');
 	const period = words.t(`period${model.period}`);
 	return words.t('chartLabel', { title: spec.title, period, lines: lines.map(part).join('; ') });
-}
-
-// In a mirrored chart the first line rises from the middle and the second hangs from it.
-function litBy(line, spec, top, columns) {
-	if (!spec.mirrored) return lineLamps(line.data.mean, top, columns);
-	const lit = lineLamps(line.data.mean, top, columns, HALF_ROWS);
-	return line.at ? hanging(lit, MIRRORED_ROWS) : lit;
 }
 
 // The rows a chart is read by, with their labels: the zero of a mirrored one, or 20, 40, 60 and 80.
@@ -51,16 +43,24 @@ function guidesView(spec, columns) {
 }
 
 function drawing(spec, lines, top, model) {
-	const band = lines.length === 1 && model.history.step >= BAND_FROM_STEP_S;
+	const band = !spec.mirrored && model.history.step >= BAND_FROM_STEP_S;
 	const columns = columnsFor(model.plotWidths.get(spec.id));
+	const sinceText = (seconds) => sinceOf(seconds, model.say);
+	model.charts.set(spec.id, { mirrored: spec.mirrored, lines, top, columns, step: model.history.step, sinceText });
 	const paths = lines.flatMap((line) => [
 		band ? h('path', { class: 'spread', d: lampsPath(bandLamps(line.data.min, line.data.max, top, columns)) }) : null,
-		h('path', { class: `line line-${line.at}`, d: lampsPath(litBy(line, spec, top, columns)) }),
+		h('path', { class: `line line-${line.at}`, d: lampsPath(litBy(spec, line, top, columns)) }),
 	]);
+	return panel(spec, columns, { role: 'img', 'aria-label': labelOf(spec, lines, model) }, paths);
+}
+
+// The lamps that are off, the guides, and in a group of their own the ones that are lit.
+function panel(spec, columns, attrs, paths) {
 	const rows = spec.mirrored ? MIRRORED_ROWS : ROWS;
-	const attrs = { class: 'plot', viewBox: `${-1 - GUTTER} -1 ${columns + 2 + GUTTER} ${rows + 2}`, role: 'img' };
+	const box = { class: 'plot', viewBox: `${-1 - GUTTER} -1 ${columns + 2 + GUTTER} ${rows + 2}` };
 	const off = h('path', { class: 'off', d: panelPath(columns, rows) });
-	return h('svg', { ...attrs, 'aria-label': labelOf(spec, lines, model) }, off, guidesView(spec, columns), paths);
+	const lit = h('g', { class: 'lit', 'data-columns': columns }, paths);
+	return h('svg', { ...box, ...attrs }, off, guidesView(spec, columns), lit);
 }
 
 function scaleAxis(spec, lines, top, words) {
@@ -73,12 +73,14 @@ function scaleAxis(spec, lines, top, words) {
 	return h('div', { class: 'axis', 'aria-hidden': 'true' }, h('span', null, spec.format(top)), h('span', null, text));
 }
 
+const sinceOf = (seconds, { words, format }) => words.t('ago', { age: format.duration(seconds) });
+
 function timeAxis(count, model) {
 	const { words, format } = model.say;
 	const age = model.old ? model.ageS : 0;
-	const length = format.duration(count * model.history.step + age);
+	const since = sinceOf(count * model.history.step + age, model.say);
 	const end = age ? words.t('lastReading', { age: format.duration(age) }) : words.t('now');
-	return h('div', { class: 'axis', 'aria-hidden': 'true' }, h('span', null, words.t('ago', { age: length })), h('span', null, end));
+	return h('div', { class: 'axis', 'aria-hidden': 'true' }, h('span', { class: 'since' }, since), h('span', null, end));
 }
 
 function coverage(lines, model) {
@@ -101,6 +103,13 @@ function band(spec, lines, model) {
 	);
 }
 
+// While a period loads its panel is there, unlit, so that nothing below it jumps.
+function waiting(spec, model) {
+	const axis = (text) => h('div', { class: 'axis' }, h('span', null, text));
+	const plot = panel(spec, columnsFor(model.plotWidths.get(spec.id)), { 'aria-hidden': 'true' }, []);
+	return h('div', { key: `${spec.id}-chart`, class: 'band' }, axis(model.say.words.t('historyLoading')), plot, axis('\u00a0'));
+}
+
 function recorded(spec, model) {
 	const line = ({ series, name }, at) => {
 		const data = scaled(model.history.series.get(series), spec.scale ?? ((v) => v));
@@ -117,5 +126,6 @@ function recorded(spec, model) {
 export function chartView(spec, model) {
 	const lines = recorded(spec, model);
 	if (lines.length) return band(spec, lines, model);
-	return isNumber(spec.current) ? note(model, `${spec.id}-chart`) : null;
+	if (!isNumber(spec.current)) return null;
+	return model.history.state === 'loading' ? waiting(spec, model) : note(model, `${spec.id}-chart`);
 }

@@ -177,8 +177,8 @@ button.row:focus-visible { outline-offset: -3px; }
 .line-1 { stroke: var(--focus); }
 .spread { stroke: var(--lit); stroke-width: .6; opacity: .35; }
 /* Green says all is well: a block with a problem has its line in the colour of the problem. */
-.metric:has(> .attention) :is(.line-0, .spread) { stroke: var(--warn); }
-.metric:has(> .problem) :is(.line-0, .spread) { stroke: var(--crit); }
+.metric:has(> .attention):not(:has(.legend)) :is(.line-0, .spread) { stroke: var(--warn); }
+.metric:has(> .problem):not(:has(.legend)) :is(.line-0, .spread) { stroke: var(--crit); }
 .axis { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .75rem; font-size: .75rem; line-height: 1.125rem; color: var(--weak); }
 .coverage { margin-top: .25rem; font-size: .75rem; line-height: 1.125rem; }
 
@@ -244,14 +244,15 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 
 .period {
 	position: fixed; z-index: 3; left: var(--side); right: var(--side); bottom: calc(.875rem + env(safe-area-inset-bottom));
-	display: grid; grid-template-columns: repeat(auto-fit, minmax(4.4em, 1fr)); min-width: 0; max-width: 30rem; margin: 0 auto; padding: 0; background: var(--fill); border: 0;
+	display: grid; grid-template-columns: repeat(auto-fit, minmax(4.4em, 1fr)); min-width: 0; max-width: 30rem; margin: 0 auto; padding: 0; background: var(--fill); border: 0; isolation: isolate;
 }
 .period label { position: relative; display: grid; cursor: pointer; }
-.period input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.period span { min-height: max(46px, 1.75em); display: grid; place-items: center; color: var(--weak); font-weight: 700; }
+.period input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.period span { position: relative; min-height: max(46px, 1.75em); display: grid; place-items: center; color: var(--weak); font-weight: 700; }
 .period label:hover span { color: var(--strong); }
 /* Reverse video, as a terminal marks what is chosen. */
-.period input:checked + span { background: var(--strong); color: var(--page); }
+.period input:checked + span { color: var(--page); }
+.period input:checked + span::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--strong); }
 .period input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* A solid dock under the period control, so that rows do not show through around it. */
@@ -285,6 +286,24 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 }
 
 @media (prefers-reduced-motion: reduce) { summary > .icon { transition: none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+	:root { interpolate-size: allow-keywords; scroll-behavior: smooth; }
+	/* Each block appears once, when it comes to the page, a little after the one above it. */
+	@keyframes arrive { from { opacity: 0; transform: translateY(.75rem); } }
+	.title, .period, .answer, .problems, .main > *, .side > :not(.folds), .folds > * { animation: arrive .7s cubic-bezier(.2, .7, .2, 1) backwards; }
+	.problems, .main > :first-child { animation-delay: .08s; }
+	.main > :nth-child(2), .side > :first-child { animation-delay: .16s; }
+	.main > :nth-child(n + 3), .side > :nth-child(n + 2), .period { animation-delay: .24s; }
+	.folds > * { animation-delay: .32s; }
+	/* The cells of a gauge light or go out one after the other. */
+	.meter > span { transition: width .6s cubic-bezier(.2, .7, .2, 1); }
+	.period span { transition: color .2s; }
+	details:not([data-at-once]) { transition: padding-bottom .26s ease-out; }
+	details:not([data-at-once])::details-content { transition: height .26s ease-out, content-visibility .26s allow-discrete; }
+	details::details-content { height: 0; overflow: clip; overflow-clip-margin: .5rem; }
+	details[open]::details-content { height: auto; }
+}
 
 /* ---- wide ---- */
 

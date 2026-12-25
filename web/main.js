@@ -2,14 +2,16 @@
 import { fetchJson, readStatus } from './agent.js';
 import { h, keepingFocus, patch, reveal } from './dom.js';
 import { createFormat } from './format.js';
-import { createHistory } from './history.js';
+import { createHistory, createHold } from './history.js';
 import { modelOf, pageTitle } from './model.js';
+import { createMotion } from './motion.js';
 import { createSession } from './session.js';
 import { detailView } from './view.js';
 import { titleView } from './view-top.js';
 import { createWords, pickLanguage } from './words.js';
+import { createZoom } from './zoom.js';
 
-const PERIODS = ['15min', '1h', '24h', '7d'];
+const PERIODS = ['10min', '1h', '24h', '7d'];
 const HISTORY_TIMEOUT_MS = 10000;
 
 const bar = document.getElementById('bar');
@@ -18,6 +20,14 @@ const main = document.getElementById('detail');
 const periodBox = document.getElementById('period');
 // In em, so that a larger text size gives the phone's layout sooner.
 const wide = matchMedia('(min-width: 56.25em) and (min-height: 31.25em)');
+
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const zoom = createZoom({ root: main, nextFrame: (run) => requestAnimationFrame(run), screenHeight: () => innerHeight });
+const motion = createMotion({
+	root: main,
+	reduced: () => lessMotion.matches,
+	zoom: CSS.supports('d', 'path("M0 0")') ? zoom : null,
+});
 
 let say = null;
 
@@ -28,6 +38,7 @@ const history = createHistory({
 	now: () => Date.now(),
 });
 
+const hold = createHold();
 let plotWidths = new Map();
 
 // The lamps of a chart keep their size, so their number depends on the width the chart got.
@@ -39,18 +50,28 @@ function measurePlots() {
 }
 
 function render(state) {
-	const draw = () => modelOf(state, say, clock(), history.get(state.period), plotWidths);
-	const model = draw();
+	const { period, entry } = hold(state.period, history.get(state.period));
+	const draw = () => modelOf({ ...state, period }, say, clock(), entry, plotWidths);
+	let model = draw();
 	patch(title, titleView(model));
 	patch(main, detailView(model));
-	if (measurePlots()) patch(main, detailView(draw()));
+	if (measurePlots()) {
+		model = draw();
+		patch(main, detailView(model));
+	}
 	main.classList.toggle('stale', model.old);
 	document.title = pageTitle(state.status);
+	motion.drawn(period, entry, model.charts);
 }
 
 const session = createSession({
-	request: async (signal) => readStatus(await fetchJson('api/v1/status', signal)),
+	request: async (signal) => {
+		const status = readStatus(await fetchJson('api/v1/status', signal));
+		motion.pulse(title.querySelector('.pixel'));
+		return status;
+	},
 	history,
+	periods: PERIODS,
 	draw: render,
 	hidden: () => document.hidden,
 	now: clock,
@@ -93,7 +114,13 @@ placePeriods();
 const sizes = new ResizeObserver(measure);
 [bar, periodBox].forEach((element) => sizes.observe(element));
 wide.addEventListener('change', placePeriods);
-periodBox.addEventListener('change', (event) => session.choose(event.target.value));
+const labelOfPeriod = (period) => periodBox.querySelector(`input[value="${period}"] + span`);
+periodBox.addEventListener('change', (event) => {
+	motion.choose(labelOfPeriod(session.state.period), event.target.nextElementSibling);
+	session.choose(event.target.value);
+});
+// A fold opened to show a problem opens at once; from then on it moves like the others.
+main.addEventListener('toggle', (event) => event.target.removeAttribute('data-at-once'), true);
 main.addEventListener('click', (event) => {
 	const button = event.target.closest('[data-goto]');
 	if (button) reveal(document, button.dataset.goto);

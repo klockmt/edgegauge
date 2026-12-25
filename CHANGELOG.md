@@ -74,9 +74,19 @@ All notable changes to this project are written here, in the form of
   bar on the left of what needs attention.
 - The charts are panels of lit lamps: green, or in the colour of the problem.
 - On the network's chart what is sent hangs from the middle, mirroring what is received.
+- A disk's chart shows what is read and written, in the style of the network's, and no longer how full it
+  was; how full it is stays as a figure and a gauge.
 - The charts have marks to read them by: 20, 40, 60 and 80 for percent and °C, 0 for the network.
+- The page no longer shows the CPU's load averages; the API still gives them.
 - On a phone the blocks keep a margin from the sides of the screen.
 - A pixel by the age of the figures is green while the page gets answers and red when they stop.
+- The shortest period of the history and its charts is 10 minutes, no longer 15 (`period=10min`).
+- The page appears softly when it opens and moves with its changes: charts, gauges, folds and the
+  chosen period. It stays still for a person who asked for less motion.
+- Choosing another period zooms the charts through time, away from now for a longer one and closer for
+  a shorter one.
+- Another period opens without a dark moment: the page asks for the other periods ahead, and keeps
+  the charts it has until the new ones are there.
 
 ### Security
 

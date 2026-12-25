@@ -1,5 +1,5 @@
 //! The query of `GET /api/v1/history`:
-//! `series=<id>` (repeated, at most 16, each once) with either `period=15min|1h|24h|7d`
+//! `series=<id>` (repeated, at most 16, each once) with either `period=10min|1h|24h|7d`
 //! or `from=<unix_s>&to=<unix_s>&points=<n>`, `n` at most 1000.
 
 use std::collections::{BTreeMap, BTreeSet};

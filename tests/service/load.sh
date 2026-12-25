@@ -26,7 +26,7 @@ owner_gets_in() {
 
 # Steps of 10 s between two moments that hold a figure, and all of them.
 recorded() {
-	x "curl -sf --interface $owner_address 'http://$tailnet4:8470/api/v1/history?series=cpu.usage_pct&period=15min'" |
+	x "curl -sf --interface $owner_address 'http://$tailnet4:8470/api/v1/history?series=cpu.usage_pct&period=10min'" |
 		jq -r --argjson from "$1" --argjson to "$2" '[range(0; .points) as $i
 			| {t: (.from_unix_s + $i * .step_s), v: .series[0].mean[$i]} | select(.t >= $from and .t < $to)]
 			| "\(map(select(.v != null)) | length) \(length)"'

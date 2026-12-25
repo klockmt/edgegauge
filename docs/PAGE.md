@@ -41,6 +41,11 @@ It shows the health of a few small servers to one person, who opens it mostly on
 
 - A pixel by the age of the figures: green while answers come, red after 5 s without one, grey while connecting. The
   text beside it says the same.
+- Motion only shows a change: the blocks appear one after the other when the page opens, a chart
+  moves when a point comes and lights up from the left when the page opens. Another
+  period zooms the charts through time, held at "now". A gauge fills cell by cell, a fold
+  slides, the pixel pulses with each answer. Figures change at once. Nothing moves for a person who asked for less
+  motion.
 - No logs section.
 
 ## What the mockup does not show yet
@@ -53,7 +58,8 @@ From the design review of 2026-12-24. Needed in v0.1:
 - Text sizes in `rem`, so that the browser's own text size counts.
 - A light theme that follows the system, with its contrast measured again.
 - English and Portuguese from one table of texts.
-- Loading: a sentence over still grey lines, no animation.
+- Loading: a sentence over still grey lines, no animation. The first period shows its panels
+  unlit while it loads, so that nothing jumps; a period chosen later leaves the charts before it until its own come.
 - First run: "history is still being collected" in place of an empty chart.
 - A figure that was never read says so, without an empty chart.
 - The process that uses the most is named as such, and decimals are consistent.

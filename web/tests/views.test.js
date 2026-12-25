@@ -46,16 +46,15 @@ const factNames = (tree) => elements(tree).filter((n) => n.tag === 'dt').map(tex
 
 test('the figures of a section are rows of name and value', () => {
 	const tree = view(fixture('status-ok'));
-	assert.deepEqual(factNames(byId(tree, 'sec-cpu')), ['Temperature', 'Load, 1 5 15 min']);
+	assert.deepEqual(factNames(byId(tree, 'sec-cpu')), ['Temperature']);
 	assert.deepEqual(factNames(byId(tree, 'sec-memory')), ['In use', 'Available', 'Swap']);
 	assert.deepEqual(factNames(byId(tree, 'sec-disk-0')), ['In use', 'Free', 'Reading', 'Writing']);
-	assert.match(textOf(byId(tree, 'sec-cpu')), /Load, 1 5 15 min \d+\.\d\d \d+\.\d\d \d+\.\d\d/);
 	assert.match(textOf(byId(tree, 'sec-memory')), /In use 1\.0 GB of 3\.5 GB/);
 });
 
 test('a row with nothing read says "no data" once', () => {
 	const tree = view(fixture('status-nulls'), { held: NO_HISTORY });
-	assert.match(textOf(byId(tree, 'sec-cpu')), /Load, 1 5 15 min no data$/);
+	assert.match(textOf(byId(tree, 'sec-cpu')), /Temperature no data$/);
 	assert.match(textOf(byId(tree, 'sec-memory')), /In use no data Available no data Swap no data$/);
 });
 
@@ -91,31 +90,36 @@ test('charts have the range as text and say since when they cover', () => {
 	assert.match(textOf(cpu), /History covers only the last 30 min\./);
 });
 
-test('a disk chart appears once its series is recorded, and long periods get a band', () => {
+test('a chart appears once its series is recorded, and only one that is not mirrored gets a band', () => {
 	const status = fixture('status-ok');
-	const id = wantedSeries(status).at(-1);
 	const column = [1e9, 2e9, 3e9];
-	const held = { state: 'ok', series: new Map([[id, { id, mean: column, min: column, max: column }]]), step: 900 };
-	const disk = byId(view(status, { held }), 'sec-disk-0');
-	assert.deepEqual(elements(disk).filter((n) => n.tag === 'path' && n.attrs.class).map((n) => n.attrs.class), ['off', 'guide', 'spread', 'line line-0']);
+	const drawn = (section, id) => {
+		const held = { state: 'ok', series: new Map([[id, { id, mean: column, min: column, max: column }]]), step: 900 };
+		const paths = elements(byId(view(status, { held }), section)).filter((n) => n.tag === 'path' && n.attrs.class);
+		return paths.map((n) => n.attrs.class);
+	};
+	assert.deepEqual(drawn('sec-memory', 'memory.used_bytes'), ['off', 'guide', 'spread', 'line line-0']);
+	assert.deepEqual(drawn('sec-disk-0', wantedSeries(status).at(-1)), ['off', 'guide', 'line line-1']);
 });
 
-test('charts up to 100 have guides at 20, 40, 60 and 80, the network at 0', () => {
+test('charts up to 100 have guides at 20, 40, 60 and 80, the mirrored ones at 0', () => {
 	const tree = view(fixture('status-ok'));
 	const labels = (id) => elements(byId(tree, id)).filter((n) => n.attrs.class === 'guide-label').map(textOf);
-	for (const id of ['sec-cpu', 'sec-memory', 'sec-disk-0']) assert.deepEqual(labels(id), ['80%', '60%', '40%', '20%'], id);
+	for (const id of ['sec-cpu', 'sec-memory']) assert.deepEqual(labels(id), ['80%', '60%', '40%', '20%'], id);
 	assert.deepEqual(labels('sec-temperatures'), ['80°', '60°', '40°', '20°']);
-	assert.deepEqual(labels('sec-network'), ['0']);
+	for (const id of ['sec-network', 'sec-disk-0']) assert.deepEqual(labels(id), ['0'], id);
 });
 
-test('what is sent hangs from the middle, below what is received', () => {
-	const network = byId(view(fixture('status-ok')), 'sec-network');
-	const rows = (at) => {
-		const path = elements(network).find((n) => n.attrs.class === `line line-${at}`);
+test('what is sent or written hangs from the middle, below what is received or read', () => {
+	const tree = view(fixture('status-ok'));
+	const rows = (id, at) => {
+		const path = elements(byId(tree, id)).find((n) => n.attrs.class === `line line-${at}`);
 		return [...path.attrs.d.matchAll(/ (\d+)\.5h/g)].map((m) => Number(m[1]));
 	};
-	assert.ok(Math.max(...rows(0)) <= 13);
-	assert.ok(Math.min(...rows(1)) >= 15, 'row 14 is the zero');
+	for (const id of ['sec-network', 'sec-disk-0']) {
+		assert.ok(Math.max(...rows(id, 0)) <= 13, id);
+		assert.ok(Math.min(...rows(id, 1)) >= 15, `${id}: row 14 is the zero`);
+	}
 });
 
 test('old figures keep their problems and end the chart at the last reading', () => {

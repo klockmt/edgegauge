@@ -5,9 +5,10 @@ import { wantedSeries } from './series.js';
 class Session {
 	state = { status: null, answeredAt: null, failed: false, period: '1h' };
 	ticking = null;
+	askedOthers = false;
 
-	constructor({ request, history, draw, hidden, now, timers }) {
-		Object.assign(this, { history, draw, hidden, now, timers });
+	constructor({ request, history, periods, draw, hidden, now, timers }) {
+		Object.assign(this, { history, periods, draw, hidden, now, timers });
 		const hear = { onResult: (status) => this.answered(status), onFailure: () => this.unanswered() };
 		this.poller = createPoller({ request, ...hear, timers });
 	}
@@ -20,7 +21,19 @@ class Session {
 	askHistory() {
 		const { status, failed, period } = this.state;
 		if (!status || failed || this.hidden()) return;
-		this.history.refresh(period, wantedSeries(status))?.then(() => this.show());
+		this.history.refresh(period, wantedSeries(status))?.then(() => {
+			this.show();
+			this.askOthers();
+		});
+	}
+
+	// Once, one after the other: choosing another period must not wait for its first answer.
+	async askOthers() {
+		if (this.askedOthers) return;
+		this.askedOthers = true;
+		const ids = wantedSeries(this.state.status);
+		const others = this.periods.filter((period) => period !== this.state.period);
+		for (const period of others) await this.history.refresh(period, ids);
 	}
 
 	answered(status) {
@@ -55,8 +68,9 @@ class Session {
 }
 
 /**
- * `draw(state)` shows it, `hidden()` tells whether the page is seen, `now()` is `{ mono, wall }`.
+ * `periods` are the ones to choose from, `draw(state)` shows it,
+ * `hidden()` tells whether the page is seen, `now()` is `{ mono, wall }`.
  * Call `watch()` at the start and whenever the page is hidden or seen.
- * @example createSession({ request, history, draw, hidden, now, timers }).watch()
+ * @example createSession({ request, history, periods, draw, hidden, now, timers }).watch()
  */
 export const createSession = (ports) => new Session(ports);
