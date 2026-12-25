@@ -56,8 +56,8 @@ From the design review of 2026-12-24. Needed in v0.1:
 - Text sizes in `rem`, so that the browser's own text size counts.
 - A light theme that follows the system, with its contrast measured again.
 - English and Portuguese from one table of texts.
-- Loading: a sentence over still grey lines, no animation. A period that loads shows its panels unlit, so that nothing
-  jumps.
+- Loading: a sentence over still grey lines, no animation. The first period shows its panels
+  unlit while it loads, so that nothing jumps; a period chosen later leaves the charts before it until its own come.
 - First run: "history is still being collected" in place of an empty chart.
 - A figure that was never read says so, without an empty chart.
 - The process that uses the most is named as such, and decimals are consistent.

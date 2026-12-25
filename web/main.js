@@ -2,7 +2,7 @@
 import { fetchJson, readStatus } from './agent.js';
 import { h, keepingFocus, patch, reveal } from './dom.js';
 import { createFormat } from './format.js';
-import { createHistory } from './history.js';
+import { createHistory, createHold } from './history.js';
 import { modelOf, pageTitle } from './model.js';
 import { createMotion } from './motion.js';
 import { createSession } from './session.js';
@@ -32,6 +32,7 @@ const history = createHistory({
 	now: () => Date.now(),
 });
 
+const hold = createHold();
 let plotWidths = new Map();
 
 // The lamps of a chart keep their size, so their number depends on the width the chart got.
@@ -43,14 +44,15 @@ function measurePlots() {
 }
 
 function render(state) {
-	const draw = () => modelOf(state, say, clock(), history.get(state.period), plotWidths);
+	const { period, entry } = hold(state.period, history.get(state.period));
+	const draw = () => modelOf({ ...state, period }, say, clock(), entry, plotWidths);
 	const model = draw();
 	patch(title, titleView(model));
 	patch(main, detailView(model));
 	if (measurePlots()) patch(main, detailView(draw()));
 	main.classList.toggle('stale', model.old);
 	document.title = pageTitle(state.status);
-	motion.drawn(state.period, history.get(state.period));
+	motion.drawn(period, entry);
 }
 
 const session = createSession({
@@ -60,6 +62,7 @@ const session = createSession({
 		return status;
 	},
 	history,
+	periods: PERIODS,
 	draw: render,
 	hidden: () => document.hidden,
 	now: clock,

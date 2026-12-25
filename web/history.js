@@ -26,6 +26,19 @@ async function load(entry, period, ids, { fetchJson, now }) {
 }
 
 /**
+ * What to draw: the period asked for, or while its first answer is on the way the one drawn before,
+ * so that no chart goes dark in between. The function returned takes `(period, entry)`.
+ * @example createHold()('1h', entry) // { period: '1h', entry }
+ */
+export function createHold() {
+	let drawn = null;
+	return (period, entry) => {
+		if (entry.state !== 'loading' || !drawn) drawn = { period, entry };
+		return drawn;
+	};
+}
+
+/**
  * `fetchJson(url)` answers the body, or throws an error with the HTTP `status`.
  * @example createHistory({ fetchJson, now: Date.now }).refresh('1h', ids)
  */
