@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Builds the static release binary for ARM64 (musl), the same bytes from any checkout, with no
+# path of this machine in it. Needs `rustup target add aarch64-unknown-linux-musl`.
+# Usage: scripts/build-release    DRY_RUN=1 prints what would be run
+set -euo pipefail
+cd "$(dirname "$0")/.."
+target=aarch64-unknown-linux-musl
+cargo_home=${CARGO_HOME:-$HOME/.cargo}
+target_dir=${CARGO_TARGET_DIR:-$PWD/target}
+binary=$target_dir/$target/release/edgegauge
+
+# Paths that would end up in panic messages. The later of two that match wins.
+flags() {
+	local remap=(
+		"$HOME=/build"
+		"$cargo_home=/cargo"
+		"$PWD=/edgegauge"
+		"$target_dir=/target"
+	)
+	printf -- '--remap-path-prefix=%s\x1f' "${remap[@]}"
+	printf '%s' '-Ctarget-feature=+crt-static'
+}
+
+# rust-lld, which comes with Rust, links it: no C cross compiler is needed.
+build() {
+	local command=(env CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$target_dir"
+		CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+		cargo build --release --locked --target "$target")
+	if [ "${DRY_RUN:-}" = 1 ]; then
+		echo "+ CARGO_ENCODED_RUSTFLAGS=$(flags | tr '\037' ' ') ${command[*]}"
+		return
+	fi
+	CARGO_ENCODED_RUSTFLAGS=$(flags) "${command[@]}"
+}
+
+report() {
+	local user
+	user=$(id -un)
+	# "root" is in every binary.
+	[ "$user" != root ] || user=
+	scripts/check-binary "$binary" "$HOME" "$PWD" "$cargo_home" "$user"
+	echo "$binary"
+	echo "size: $(stat -c %s "$binary") bytes"
+	sha256sum "$binary" | cut -d' ' -f1 | sed 's/^/sha256: /'
+}
+
+build
+[ "${DRY_RUN:-}" = 1 ] || report

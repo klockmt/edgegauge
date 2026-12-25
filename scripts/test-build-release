@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Tests scripts/check-binary on made-up files and what scripts/build-release would run. Nothing
+# is built. The path is put together here so that this file does not hold one.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+private=$(printf '/%s/%s' home someone)
+
+# expect <name> <content of the file> <wanted exit status>
+expect() {
+	local status=0
+	printf '\0\1%s\0' "$2" >"$work/$1"
+	"$here/check-binary" "$work/$1" "$private" someone "" >/dev/null 2>&1 || status=$?
+	[ "$status" = "$3" ] && return 0
+	echo "test-build-release: $1: exit $status, wanted $3" >&2
+	exit 1
+}
+
+expect clean '/build/.cargo/registry/src/lib.rs' 0
+expect home_path "$private/.cargo/lib.rs" 1
+expect user_name 'built by SomeOne' 1
+
+status=0
+"$here/check-binary" "$work/absent" "$private" >/dev/null 2>&1 || status=$?
+[ "$status" = 2 ] || {
+	echo "test-build-release: an absent file: exit $status, wanted 2" >&2
+	exit 1
+}
+
+# The build remaps every private path and names the static ARM64 target.
+planned=$(HOME=$private DRY_RUN=1 "$here/build-release")
+for wanted in "--remap-path-prefix=$private=/build" '=/edgegauge ' '=/cargo ' \
+	'+crt-static' '--locked --target aarch64-unknown-linux-musl'; do
+	grep -qF -e "$wanted" <<<"$planned" || {
+		echo "test-build-release: the plan lacks $wanted" >&2
+		exit 1
+	}
+done
+echo 'test-build-release: ok'

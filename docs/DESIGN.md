@@ -28,7 +28,7 @@ Until v0.3 each machine has its own page. x86 and other distros are listed as su
 | Repos | One repo for agent, web page, API schema and (later) the hub. Device plugins stay in each device's project | Agent and page ship as one version; two repos would make API compatibility the main risk |
 | Scope | Agents are read-only: no actions, no shell, no command built from request data. The only exception is the hub's history limit (see Hub) | Security model of the current dashboard; actions can come later as a separate decision |
 | Build vs adopt | Build | Beszel has no custom metrics yet (PR henrygd/beszel#2562 open) and keeps 1-minute history; Netdata is heavy and its dashboard is not open source; Cockpit, ServerBee and Glances AMP run commands. Revisit Beszel if #2562 lands |
-| Language | Rust, axum on a `current_thread` Tokio runtime; static musl builds with mimalloc for generic releases | Small footprint, one binary for every distro |
+| Language | Rust, axum on a `current_thread` Tokio runtime; static musl builds, with musl's own allocator | Small footprint, one binary for every distro. mimalloc was tried and left out (see Measured) |
 | License | AGPL-3.0-or-later | Contributions stay public, including changes only run as a network service (plain GPL would not cover that); plugins are separate programs and keep their own license |
 | Not now | Prometheus `/metrics`, SSE, per-user permissions, actions, a logs section | No user for them yet |
 
@@ -130,9 +130,17 @@ Tailscale and AdGuard: without them it cannot be reached, or the home has no DNS
 | The VM | Oracle Linux 10.3, systemd 257, Podman 6.1.4, 4 cores, 23 GB RAM, about 165 GB free |
 | The Python dashboard's service on the phone | About 40 MB (cgroup memory) |
 
+## Measured on 2026-12-25, on a PC
+
+| What | Result |
+|---|---|
+| Release binary, `aarch64-unknown-linux-musl` | 2.3 MB, static |
+| Memory of the agent, idle, x86-64 musl, 38 MB of history | 3.0 MB resident, at most 9 MB under load |
+| The same with mimalloc 3 as allocator | 9.0 MB resident, 15 MB under load; about 20% less CPU under a load of 5000 status and 80 history requests in a row. Not worth it: it would also need a C cross compiler |
+
 ## To measure before relying on it
 
-- Binary size and idle memory of the agent.
+- Idle memory of the agent on the phone (measured only on a PC).
 - Whether systemd (`systemd1`, `sysupdate1`) answers over D-Bus to a `DynamicUser` on the phone.
 - The size of the history on the phone.
 - The cost of continuous sampling on the phone, in CPU and battery. Exec plugins count: they now run with no page open.

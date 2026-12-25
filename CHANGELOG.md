@@ -60,3 +60,5 @@ All notable changes to this project are written here, in the form of
   follows them when they change and never listens anywhere else; sampling starts without them.
 - A sandboxed systemd service, with its user (`sysusers.d`) and `/run/edgegauge/metrics.d`
   (`tmpfiles.d`), in `packaging/`, and the configuration of a phone in `config/phone.toml`.
+- `scripts/build-release`: the static ARM64 release binary, the same bytes from any checkout and
+  with no path of the build machine in it.

@@ -19,10 +19,20 @@ cargo run -- schema schema                 # rewrite schema/*.json after changin
 The page is embedded when the binary is built: after editing `web/`, stop the server and run it again.
 
 A plain release build keeps the build machine's paths, the user name among them, in its panic
-messages. For a binary that leaves your machine:
+messages. For a binary that leaves your machine, a static ARM64 one:
 
 ```sh
-RUSTFLAGS="--remap-path-prefix=$HOME=/build" cargo build --release
+rustup target add aarch64-unknown-linux-musl   # once
+scripts/build-release                          # builds, checks it for private paths, gives size and sha256
+```
+
+It is linked by `rust-lld`, so no C cross compiler is needed, and two checkouts in different places
+give the same bytes. To run the tests of that target under QEMU:
+
+```sh
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER=qemu-aarch64-static \
+cargo test --locked --release --target aarch64-unknown-linux-musl
 ```
 
 In the demo, a `period` query answers the fixture of that period moved to end now; a `from`/`to`

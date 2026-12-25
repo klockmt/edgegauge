@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Refuses a built binary that holds a path or the user name of the machine that built it.
+# Usage: scripts/check-binary <file> <text that must not be in it>...
+set -euo pipefail
+file=$1
+shift
+[ -f "$file" ] || {
+	echo "check-binary: $file: expected a built file" >&2
+	exit 2
+}
+text=$(strings -a "$file")
+status=0
+for secret in "$@"; do
+	[ -n "$secret" ] || continue
+	# The text itself is private: only how often it shows is said.
+	found=$(grep -ciF -e "$secret" <<<"$text") || continue
+	echo "check-binary: $file holds one of the private texts, on $found line(s)" >&2
+	status=1
+done
+exit "$status"
