@@ -28,10 +28,22 @@ const history = createHistory({
 	now: () => Date.now(),
 });
 
+let plotWidths = new Map();
+
+// The lamps of a chart keep their size, so their number depends on the width the chart got.
+function measurePlots() {
+	const before = plotWidths;
+	const width = (plot) => [plot.closest('.metric').id, Math.round(plot.getBoundingClientRect().width)];
+	plotWidths = new Map(Array.from(main.querySelectorAll('.plot'), width));
+	return [...plotWidths].some(([id, px]) => before.get(id) !== px);
+}
+
 function render(state) {
-	const model = modelOf(state, say, clock(), history.get(state.period));
+	const draw = () => modelOf(state, say, clock(), history.get(state.period), plotWidths);
+	const model = draw();
 	patch(title, titleView(model));
 	patch(main, detailView(model));
+	if (measurePlots()) patch(main, detailView(draw()));
 	main.classList.toggle('stale', model.old);
 	document.title = pageTitle(state.status);
 }
@@ -86,6 +98,7 @@ main.addEventListener('click', (event) => {
 	const button = event.target.closest('[data-goto]');
 	if (button) reveal(document, button.dataset.goto);
 });
+addEventListener('resize', () => session.show());
 addEventListener('languagechange', () => {
 	speak();
 	session.show();

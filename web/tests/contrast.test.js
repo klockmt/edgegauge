@@ -30,8 +30,12 @@ const GROUNDS = ['page', 'band', 'fill', 'hover'];
 const MARKS = [
 	['focus', 'page'],
 	['focus', 'band'],
-	['text', 'band'],
-	['faint', 'band'],
+	['lit', 'panel'],
+	['focus', 'panel'],
+	['faint', 'panel'],
+	['warn', 'panel'],
+	['crit', 'panel'],
+	['lit', 'band'],
 	['warn', 'on'],
 	['crit', 'on'],
 	['text', 'on'],
@@ -57,6 +61,6 @@ for (const [theme, colour] of [['dark', dark], ['light', light]]) {
 }
 
 test('the light theme redefines every colour of the dark one', () => {
-	assert.ok(Object.keys(dark).length >= 13);
+	assert.ok(Object.keys(dark).length >= 16);
 	assert.deepEqual(Object.keys(light).sort(), Object.keys(dark).sort());
 });

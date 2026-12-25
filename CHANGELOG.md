@@ -72,6 +72,7 @@ All notable changes to this project are written here, in the form of
 - CPU, memory and disk on the page give their figures as rows of name and value, not as sentences.
 - The page looks like the owner's terminal: black, white and red, flat square blocks, and a coloured
   bar on the left of what needs attention.
+- The charts are panels of lit lamps: green, or in the colour of the problem.
 
 ### Security
 
@@ -91,6 +92,7 @@ All notable changes to this project are written here, in the form of
 
 ### Fixed
 
+- A touch or a click on the page leaves no blue ring; the keyboard still gets one.
 - The page opens by the machine's name in the tailnet when it is not the kernel's host name.
 - A history request while plugins held all the service's tasks ended the agent: the thread that
   reads the files is now made at start and kept.

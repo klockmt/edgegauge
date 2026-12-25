@@ -1,46 +1,73 @@
-// The geometry of a chart, in a 1000 by 100 box that the page stretches. A null is a gap.
+// The geometry of a chart: a panel of round lamps, some of them lit. A null is a gap.
 import { isNumber } from './format.js';
 
-const WIDTH = 1000;
-
-const x = (i, count) => ((i / Math.max(1, count - 1)) * WIDTH).toFixed(1);
-// One unit of margin above and below keeps the stroke inside the box.
-const y = (value, top) => (99 - Math.min(Math.max(value / top, 0), 1) * 98).toFixed(2);
+export const ROWS = 18;
+const DEFAULT_COLUMNS = 88;
+const LAMP_PX = 4;
 
 /**
- * The runs of indices that have every column, so that a gap breaks the line.
- * @example runs([1, null, 3, 4]) // [[0], [2, 3]]
+ * How many columns of lamps fit a panel this wide, its margin of one lamp left out; a usual phone's
+ * before it was measured.
+ * @example columnsFor(360) // 88
  */
-export function runs(...columns) {
-	const found = [];
-	let open = null;
-	columns[0].forEach((_, i) => {
-		if (!columns.every((column) => isNumber(column[i]))) {
-			open = null;
-			return;
-		}
-		if (!open) found.push((open = []));
-		open.push(i);
+export function columnsFor(widthPx) {
+	if (!(widthPx > 0)) return DEFAULT_COLUMNS;
+	return Math.min(Math.max(Math.round(widthPx / LAMP_PX) - 2, 30), 300);
+}
+
+// Between two points the straight line, and next to a gap the nearest point.
+function valueAt(values, position) {
+	const [before, after] = [values[Math.floor(position)], values[Math.ceil(position)]];
+	if (!isNumber(before) || !isNumber(after)) return values[Math.round(position)] ?? null;
+	return before + (after - before) * (position % 1);
+}
+
+// Every point falls in a column, so that no peak is lost where there are more points than columns.
+function columnValues(values, columns) {
+	const step = (values.length - 1) / (columns - 1);
+	return Array.from({ length: columns }, (_, column) => {
+		const position = column * step;
+		const inside = values.slice(Math.max(0, Math.ceil(position - step / 2)), Math.floor(position + step / 2) + 1);
+		return [...inside, valueAt(values, position)].filter(isNumber);
 	});
-	return found;
 }
 
-/** A single point gets a short stroke, which the round line cap draws as a dot. */
-export function linePath(values, top) {
-	const point = (i) => `${x(i, values.length)} ${y(values[i], top)}`;
-	const stroke = (run) => (run.length === 1 ? `M${point(run[0])}h0.5` : `M${run.map(point).join('L')}`);
-	return runs(values).map(stroke).join('');
+// Row 0 is at the top of the panel.
+const rowOf = (value, top) => Math.round((1 - Math.min(Math.max(value / top, 0), 1)) * (ROWS - 1));
+
+const spanOf = (values, top) =>
+	values.length ? { from: rowOf(Math.max(...values), top), to: rowOf(Math.min(...values), top) } : null;
+
+const lamps = (span, column) =>
+	span ? Array.from({ length: Math.max(0, span.to - span.from + 1) }, (_, i) => [column, span.from + i]) : [];
+
+// A jump lights the rows between, in the later column, so that the line stays whole.
+function joined(span, before) {
+	if (!span || !before) return span;
+	return { from: Math.min(span.from, Math.max(before.to + 1, 0)), to: Math.max(span.to, before.from - 1) };
 }
 
-/** The area between the lowest and the highest value of each point. */
-export function bandPath(low, high, top) {
-	const edge = (values, run) => run.map((i) => `${x(i, values.length)} ${y(values[i], top)}`);
-	const area = (run) => `M${[...edge(high, run), ...edge(low, run).reverse()].join('L')}Z`;
-	return runs(low, high)
-		.filter((run) => run.length > 1)
-		.map(area)
-		.join('');
+/**
+ * The lamps `[column, row]` a line of values lights.
+ * @example lineLamps([0, 100], 100, 2) // [[0, 17], [1, 0], [1, 1], … [1, 16]]
+ */
+export function lineLamps(values, top, columns) {
+	const spans = columnValues(values, columns).map((held) => spanOf(held, top));
+	return spans.flatMap((span, column) => lamps(joined(span, spans[column - 1]), column));
 }
+
+/** The lamps between the lowest and the highest value of each column. */
+export function bandLamps(low, high, top, columns) {
+	const [lows, highs] = [low, high].map((values) => columnValues(values, columns));
+	const span = (column) => (lows[column].length && highs[column].length ? spanOf([...lows[column], ...highs[column]], top) : null);
+	return lows.flatMap((_, column) => lamps(span(column), column));
+}
+
+/** Each lamp is a stroke of no length, which the round line cap draws as a dot. */
+export const lampsPath = (lit) => lit.map(([column, row]) => `M${column}.5 ${row}.5h.01`).join('');
+
+/** Every row of the panel as one line; its dashes draw the lamps that are off. */
+export const panelPath = (columns) => Array.from({ length: ROWS }, (_, row) => `M.5 ${row}.5H${columns}`).join('');
 
 /**
  * The lowest and the highest value recorded, peaks included, or null with nothing recorded.

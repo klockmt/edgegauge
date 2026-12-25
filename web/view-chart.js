@@ -1,5 +1,5 @@
-// A chart of the history: thin lines with gaps, the lowest-to-highest band, and the range as text.
-import { bandPath, extent, firstRecorded, linePath, niceTop } from './chart.js';
+// A chart of the history: lit lamps with gaps, the lowest-to-highest band, and the range as text.
+import { bandLamps, columnsFor, extent, firstRecorded, lampsPath, lineLamps, niceTop, panelPath, ROWS } from './chart.js';
 import { isNumber } from './format.js';
 import { h } from './dom.js';
 
@@ -34,12 +34,14 @@ function labelOf(spec, lines, model) {
 
 function drawing(spec, lines, top, model) {
 	const band = lines.length === 1 && model.history.step >= BAND_FROM_STEP_S;
+	const columns = columnsFor(model.plotWidths.get(spec.id));
 	const paths = lines.flatMap((line) => [
-		band ? h('path', { class: 'spread', d: bandPath(line.data.min, line.data.max, top) }) : null,
-		h('path', { class: `line line-${line.at}`, d: linePath(line.data.mean, top) }),
+		band ? h('path', { class: 'spread', d: lampsPath(bandLamps(line.data.min, line.data.max, top, columns)) }) : null,
+		h('path', { class: `line line-${line.at}`, d: lampsPath(lineLamps(line.data.mean, top, columns)) }),
 	]);
-	const attrs = { class: 'plot', viewBox: '0 0 1000 100', preserveAspectRatio: 'none', role: 'img' };
-	return h('svg', { ...attrs, 'aria-label': labelOf(spec, lines, model) }, paths);
+	const attrs = { class: 'plot', viewBox: `-1 -1 ${columns + 2} ${ROWS + 2}`, role: 'img' };
+	const off = h('path', { class: 'off', d: panelPath(columns) });
+	return h('svg', { ...attrs, 'aria-label': labelOf(spec, lines, model) }, off, paths);
 }
 
 function scaleAxis(spec, lines, top, words) {
