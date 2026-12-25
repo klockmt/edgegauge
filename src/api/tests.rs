@@ -75,3 +75,24 @@ fn lists_every_period_in_the_capabilities() {
     assert_eq!(capabilities.sample_interval_s, 10);
     assert_eq!(capabilities.agent_version, env!("CARGO_PKG_VERSION"));
 }
+
+/// What the agent may have to hold for each connection that asks and does not read.
+#[test]
+fn keeps_the_largest_history_answer_near_a_megabyte() {
+    let range = Range {
+        from_unix_s: 4_102_444_800,
+        step_s: 3600,
+        points: MAX_POINTS,
+    };
+    // Disk bytes with a mean: about as long as a figure gets.
+    let column = vec![Some(100_000_000_000.0 / 3.0); MAX_POINTS as usize];
+    let series = (0..MAX_SERIES).map(|core| Series {
+        id: SeriesId::CoreFrequencyMhz(core as u32),
+        mean: column.clone(),
+        min: column.clone(),
+        max: column.clone(),
+    });
+    let answer = HistoryAnswer::new(range, series.collect());
+    let bytes = serde_json::to_vec(&answer).unwrap().len();
+    assert!(bytes > 500_000 && bytes < 1_100_000, "{bytes} bytes");
+}

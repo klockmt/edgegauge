@@ -73,3 +73,5 @@ All notable changes to this project are written here, in the form of
 - A connection is held to limits: 24 at once, 8 from one address, 10 s for a request to arrive, idle
   ones included, and about two minutes at most, so that one device cannot use up the agent's
   descriptors or keep the page out with requests it never finishes or answers it never reads.
+- A history request takes at most 1000 points (before: 10000) and names each series once, which
+  keeps an answer near 1 MB.
