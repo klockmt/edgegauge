@@ -7,6 +7,13 @@ use std::fmt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// The most items and sums one report may carry: each names a series of the history, which has
+/// a size limit that the machine's own figures share.
+pub const MAX_ITEMS: usize = 128;
+pub const MAX_SUMS: usize = 16;
+/// The most characters of a title, a label or a text.
+pub const MAX_TEXT_CHARS: usize = 200;
+
 /// The value of `schema` in a report.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum PluginSchema {
@@ -29,8 +36,10 @@ pub enum State {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Localized {
+    #[schemars(length(max = MAX_TEXT_CHARS))]
     pub en: String,
     #[serde(rename = "pt-BR")]
+    #[schemars(length(max = MAX_TEXT_CHARS))]
     pub pt_br: String,
 }
 
@@ -135,8 +144,10 @@ pub struct Report {
     #[serde(default)]
     #[schemars(range(min = 1))]
     pub ttl_s: Option<u32>,
+    #[schemars(length(max = MAX_ITEMS))]
     pub items: Vec<Item>,
     #[serde(default)]
+    #[schemars(length(max = MAX_SUMS))]
     pub sums: Vec<Sum>,
 }
 
@@ -188,8 +199,42 @@ impl Report {
         if self.ttl_s == Some(0) {
             return refuse("ttl_s 0: expected 1 or more seconds".to_owned());
         }
+        self.check_sizes()?;
         self.check_ids()?;
         self.sums.iter().try_for_each(|sum| self.check_sum(sum))
+    }
+
+    fn check_sizes(&self) -> Result<(), FormatError> {
+        let counts = [
+            ("items", self.items.len(), MAX_ITEMS),
+            ("sums", self.sums.len(), MAX_SUMS),
+        ];
+        if let Some((name, count, most)) = counts.iter().find(|(_, count, most)| count > most) {
+            return refuse(format!("{count} {name}: expected at most {most}"));
+        }
+        let mut texts = self.texts().flat_map(|text| [&text.en, &text.pt_br]);
+        let long = texts.find(|text| text.chars().count() > MAX_TEXT_CHARS);
+        long.map_or(Ok(()), |text| {
+            let start: String = text.chars().take(20).collect();
+            let count = text.chars().count();
+            refuse(format!(
+                "text {start:?} of {count} characters: expected at most {MAX_TEXT_CHARS}"
+            ))
+        })
+    }
+
+    /// Every title, label and text of the report.
+    fn texts(&self) -> impl Iterator<Item = &Localized> {
+        let values = self.items.iter().filter_map(|item| match &item.value {
+            Some(Value::Text { text }) => Some(text),
+            _ => None,
+        });
+        let labels = self.items.iter().map(|item| &item.label);
+        let title = std::iter::once(&self.title);
+        title
+            .chain(labels)
+            .chain(values)
+            .chain(self.sums.iter().map(Sum::label))
     }
 
     fn check_ids(&self) -> Result<(), FormatError> {

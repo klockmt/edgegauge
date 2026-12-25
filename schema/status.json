@@ -302,9 +302,11 @@
       "description": "A text in both languages of the page.",
       "properties": {
         "en": {
+          "maxLength": 200,
           "type": "string"
         },
         "pt-BR": {
+          "maxLength": 200,
           "type": "string"
         }
       },
