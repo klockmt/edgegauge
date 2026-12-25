@@ -35,7 +35,9 @@
 	--off: #1b231e;
 	--guide: #56705f;
 	--lit: #7fe0a0;
-	--edge: min(1rem, 4.5vw);
+	/* The page's margin, and the one inside a block. */
+	--side: min(1rem, 4.5vw);
+	--edge: min(.75rem, 3.5vw);
 	--bar-height: 4rem;
 	--period-height: 3.5rem;
 }
@@ -105,7 +107,7 @@ b { font-weight: 700; }
 .bar {
 	position: sticky; top: 0; z-index: 2;
 	display: flex; align-items: center; gap: 1rem;
-	padding: .625rem var(--edge); background: var(--page);
+	padding: .625rem var(--side); background: var(--page);
 }
 .title {
 	min-width: 0;
@@ -117,13 +119,13 @@ b { font-weight: 700; }
 
 /* ---- the answer ---- */
 
-.detail { display: block; max-width: 75rem; margin: 0 auto; padding-bottom: calc(var(--period-height) + 2.75rem); }
-.answer { padding: .75rem var(--edge) 0; }
+.detail { display: block; max-width: 75rem; margin: 0 auto; padding: 0 var(--side) calc(var(--period-height) + 2.75rem); }
+.answer { padding-top: .75rem; }
 .answer h1 .icon { display: inline-block; width: 1.5rem; height: 1.5rem; margin-right: .625rem; vertical-align: -.125rem; }
 .answer.problem h1 .icon, .answer.attention h1 .icon { color: var(--level); }
 .lead { margin-top: .5rem; color: var(--weak); text-wrap: pretty; }
 
-.ghost span { display: block; height: 7rem; margin: 1.25rem var(--edge) 0; background: var(--fill); }
+.ghost span { display: block; height: 7rem; margin: 1.25rem 0 0; background: var(--fill); }
 
 .problems { display: grid; gap: 2px; margin-top: .875rem; }
 .problems li { background: var(--fill); border-left: 3px solid var(--level); }
@@ -239,7 +241,7 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 /* ---- period ---- */
 
 .period {
-	position: fixed; z-index: 3; left: var(--edge); right: var(--edge); bottom: calc(.875rem + env(safe-area-inset-bottom));
+	position: fixed; z-index: 3; left: var(--side); right: var(--side); bottom: calc(.875rem + env(safe-area-inset-bottom));
 	display: grid; grid-template-columns: repeat(auto-fit, minmax(4.4em, 1fr)); min-width: 0; max-width: 30rem; margin: 0 auto; padding: 0; background: var(--fill); border: 0;
 }
 .period label { position: relative; display: grid; cursor: pointer; }
@@ -291,7 +293,7 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 	.period { position: static; flex: 0 1 24rem; margin: 0; }
 	html { scroll-padding-bottom: 1rem; }
 	.detail { max-width: none; padding-bottom: 2rem; }
-	.answer { padding-inline: 0; }
+	:root { --edge: 1rem; }
 }
 
 @media (min-width: 75em) and (min-height: 31.25em) {

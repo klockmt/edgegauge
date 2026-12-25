@@ -75,6 +75,7 @@ All notable changes to this project are written here, in the form of
 - The charts are panels of lit lamps: green, or in the colour of the problem.
 - On the network's chart what is sent hangs from the middle, mirroring what is received.
 - The charts have marks to read them by: 20, 40, 60 and 80 for percent and °C, 0 for the network.
+- On a phone the blocks keep a margin from the sides of the screen.
 
 ### Security
 
