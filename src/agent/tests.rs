@@ -1,15 +1,26 @@
+use std::sync::mpsc::{Receiver, Sender};
+
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+
 use super::*;
-use crate::api::{MachineKind, PluginFailure, Value};
+use crate::api::{MachineKind, PluginFailure, Unit, Value};
+use crate::history::fakes::held;
 use crate::plugin_format::Report;
 use crate::testing::TempDir;
 
-/// An agent that finds no machine, plugin or history under its temporary root.
-fn agent(dir: &TempDir, toml: &str) -> (Arc<Agent>, Sampler) {
+/// A configuration that finds no plugin or history under its temporary root.
+fn config(dir: &TempDir, toml: &str) -> Config {
     let mut config = Config::parse(toml).unwrap();
     config.history.dir = dir.path().join("history");
     config.plugins.exec_dirs = Vec::new();
     config.plugins.metrics_dirs = Vec::new();
-    Agent::new(config, dir.path())
+    config
+}
+
+/// An agent that finds no machine, plugin or history under its temporary root.
+fn agent(dir: &TempDir, toml: &str) -> (Arc<Agent>, Sampler) {
+    Agent::new(config(dir, toml), dir.path())
 }
 
 fn after(start: Moment, seconds: u64) -> Moment {
@@ -167,4 +178,94 @@ async fn samples_on_its_own() {
     tokio::time::sleep(Duration::from_secs(25)).await;
     assert!(agent.core.lock().await.sampled.is_some());
     task.abort();
+}
+
+/// The start of sample `i`, from nine in the morning UTC: no time zone has its midnight within
+/// the minutes that follow.
+fn morning(start: Instant, i: u64) -> Moment {
+    let wall = UNIX_EPOCH + Duration::from_secs(19_675 * 86_400 + 9 * 3_600);
+    after(
+        Moment {
+            instant: start,
+            wall,
+        },
+        10 * i,
+    )
+}
+
+/// Records sample `i` as the sampler does, without waiting for it to end.
+fn record_aside(agent: &Arc<Agent>, start: Instant, i: u64) -> JoinHandle<()> {
+    let agent = agent.clone();
+    let now = morning(start, i);
+    tokio::spawn(async move { agent.record(reading(i), phone_plugin(), now).await })
+}
+
+async fn heard(entered: Receiver<()>) {
+    let wait = move || entered.recv_timeout(Duration::from_secs(5));
+    tokio::task::spawn_blocking(wait).await.unwrap().unwrap();
+}
+
+/// The day's energy of the phone's 2.5 W over `samples` samples.
+fn energy(samples: u64) -> Option<Value> {
+    let number = 2.5 * 10.0 * samples as f64 / 3600.0;
+    Some(Value::Number {
+        number,
+        unit: Unit::Wh,
+    })
+}
+
+async fn recorded_power(config: &Config, start: Instant) -> usize {
+    let history = History::open(&config.history).unwrap();
+    let power = "plugin.phone.power".parse().unwrap();
+    let from = morning(start, 0).unix_s();
+    history.raw(&power, from, from + 3_600).await.unwrap().len()
+}
+
+/// An agent whose history hangs on its thirtieth sample, the first that completes a block, with
+/// one more sample waiting behind it.
+struct Stuck {
+    agent: Arc<Agent>,
+    release: Sender<()>,
+    samples: [JoinHandle<()>; 2],
+}
+
+async fn stuck(dir: &TempDir, start: Instant) -> Stuck {
+    let (history, disk) = held(&config(dir, "").history);
+    let (agent, _) = Agent::with_history(config(dir, ""), dir.path(), Some(history));
+    for i in 0..29 {
+        record_aside(&agent, start, i).await.unwrap();
+    }
+    let hanging = record_aside(&agent, start, 29);
+    heard(disk.entered).await;
+    let samples = [hanging, record_aside(&agent, start, 30)];
+    Stuck {
+        agent,
+        release: disk.release,
+        samples,
+    }
+}
+
+#[tokio::test]
+async fn answers_at_once_while_the_history_hangs_on_the_disk() {
+    let dir = TempDir::new("agent");
+    let (start, soon) = (Instant::now(), Duration::from_secs(1));
+    let stuck = stuck(&dir, start).await;
+    let status = timeout(soon, stuck.agent.status_at(morning(start, 29))).await;
+    let status = status.expect("a status request does not wait for the disk");
+    assert_eq!(status.memory.used_bytes, Some(28));
+    assert_eq!(status.plugins[0].items[1].value, energy(29));
+    let capabilities = timeout(soon, stuck.agent.capabilities()).await;
+    capabilities.expect("nor does this one");
+    assert!(stuck.samples.iter().all(|s| !s.is_finished()));
+    drop(stuck.release);
+    for sample in stuck.samples {
+        sample.await.unwrap();
+    }
+    // Nothing was lost or counted twice.
+    let status = stuck.agent.status_at(morning(start, 32)).await;
+    assert_eq!(status.memory.used_bytes, Some(30));
+    assert_eq!(status.plugins[0].items[1].value, energy(31));
+    stuck.agent.flush().await;
+    drop(stuck.agent);
+    assert_eq!(recorded_power(&config(&dir, ""), start).await, 31);
 }

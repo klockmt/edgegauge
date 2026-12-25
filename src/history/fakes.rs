@@ -5,7 +5,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::store::{Disk, RealDisk};
 use super::{History, Sample};
@@ -57,6 +59,41 @@ impl Disk for RecordingDisk {
         self.0.lock().unwrap().push(entry);
         RealDisk.append(path, bytes, new)
     }
+}
+
+/// A disk whose appends wait until they are let through.
+#[derive(Debug)]
+struct HeldDisk {
+    entered: Sender<()>,
+    release: Receiver<()>,
+}
+
+impl Disk for HeldDisk {
+    fn append(&self, path: &Path, bytes: &[u8], new: bool) -> io::Result<()> {
+        let _ = self.entered.send(());
+        // A test that goes wrong must not hang the run.
+        let _ = self.release.recv_timeout(Duration::from_secs(10));
+        RealDisk.append(path, bytes, new)
+    }
+}
+
+/// The hold on a disk: `entered` hears of each append that waits, and dropping `release` lets all
+/// of them through.
+pub struct Held {
+    pub entered: Receiver<()>,
+    pub release: Sender<()>,
+}
+
+/// A history whose writes hang.
+pub fn held(settings: &HistorySettings) -> (History, Held) {
+    let (entered_at, entered) = channel();
+    let (release, released) = channel();
+    let disk = HeldDisk {
+        entered: entered_at,
+        release: released,
+    };
+    let history = History::open_on(settings, Box::new(disk)).unwrap();
+    (history, Held { entered, release })
 }
 
 pub struct Fixture {

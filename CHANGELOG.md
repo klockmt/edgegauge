@@ -44,3 +44,4 @@ All notable changes to this project are written here, in the form of
 - Exec plugins: the executables of `plugins.d` run at each sample, together, each in its own process group, for at most 3 s and 64 KiB of output.
 - A guide for writing plugins, in `docs/PLUGINS.md`.
 - The history is kept on disk: four levels up to the configured limit, safe from power cuts.
+- The status answers at once while the history writes to the disk or answers a long query.

@@ -11,7 +11,9 @@ use jiff::tz::TimeZone;
 use tokio::sync::Mutex;
 use tokio::time::MissedTickBehavior;
 
-use crate::api::{Capabilities, HistoryAnswer, Plugin, SAMPLE_INTERVAL_S, State, Status, Time};
+use crate::api::{
+    Capabilities, HistoryAnswer, HistoryInfo, Plugin, SAMPLE_INTERVAL_S, State, Status, Time,
+};
 use crate::collect::{Collector, Reading};
 use crate::config::Config;
 use crate::history::{History, Sample};
@@ -62,6 +64,15 @@ pub struct Agent {
     config: Config,
     zone: TimeZone,
     core: Mutex<Core>,
+    kept: Mutex<Kept>,
+}
+
+/// What goes to the disk and comes back, apart from [`Core`] so that a status request never waits
+/// for the disk. It is locked before `core`, never while `core` is held.
+#[derive(Debug)]
+struct Kept {
+    history: Option<History>,
+    totals: Totals,
 }
 
 #[derive(Debug)]
@@ -71,8 +82,8 @@ struct Core {
     /// The last answer and when it was read.
     answer: Option<(Instant, Status)>,
     judge: Judge,
-    history: Option<History>,
-    totals: Totals,
+    /// As the history was at the latest sample.
+    history_info: Option<HistoryInfo>,
     /// The latest sample, its plugins with their sums, and the series it recorded.
     sampled: Option<Reading>,
     plugins: Vec<Plugin>,
@@ -82,36 +93,48 @@ struct Core {
 impl Agent {
     /// The agent and its sampler, reading the machine below `root` (`/`).
     pub fn new(config: Config, root: &Path) -> (Arc<Agent>, Sampler) {
+        let history = History::open(&config.history)
+            .inspect_err(|e| log::error("history_unavailable", e))
+            .ok();
+        Agent::with_history(config, root, history)
+    }
+
+    fn with_history(
+        config: Config,
+        root: &Path,
+        history: Option<History>,
+    ) -> (Arc<Agent>, Sampler) {
         let sampler = Sampler {
             collector: Collector::new(root),
             plugins: Plugins::new(&config.plugins),
         };
-        let core = Core::new(&config, root);
+        let core = Core::new(&config, root, history.as_ref().map(History::info));
+        let kept = Kept {
+            history,
+            totals: Totals::default(),
+        };
         let agent = Agent {
             config,
             zone: TimeZone::system(),
             core: Mutex::new(core),
+            kept: Mutex::new(kept),
         };
         (Arc::new(agent), sampler)
     }
 
     /// Takes in one sample: records it, adds up the plugins' sums and judges it.
     pub async fn record(&self, reading: Reading, collected: Vec<Collected>, now: Moment) {
-        let mut guard = self.core.lock().await;
-        let core = &mut *guard;
         let mut plugins: Vec<Plugin> = collected.iter().map(reported).collect();
-        core.keep(&sample_of(&reading, &plugins, now)).await;
+        let sample = sample_of(&reading, &plugins, now);
         let day = self.today(&reading, now);
-        for (plugin, collected) in plugins.iter_mut().zip(&collected) {
-            add_sums(
-                plugin,
-                collected,
-                core.history.as_ref(),
-                &mut core.totals,
-                day,
-            )
-            .await;
-        }
+        let mut kept = self.kept.lock().await;
+        kept.keep(&sample).await;
+        kept.add_sums(&mut plugins, &collected, day).await;
+        let info = kept.history.as_ref().map(History::info);
+        // Still holding `kept`, so that samples reach `core` in the order the history got them.
+        let mut core = self.core.lock().await;
+        core.series = sample.values.into_iter().map(|(id, _)| id).collect();
+        core.history_info = info;
         core.judge.judge(&reading, &plugins, now.instant);
         core.plugins = plugins;
         core.sampled = Some(reading);
@@ -145,9 +168,9 @@ impl Agent {
     }
 
     async fn history_at(&self, query: HistoryQuery, now: Moment) -> Option<HistoryAnswer> {
-        let core = self.core.lock().await;
+        let kept = self.kept.lock().await;
         let range = query.range(now.unix_s());
-        let series = core.history.as_ref()?.query(&query.series, range).await;
+        let series = kept.history.as_ref()?.query(&query.series, range).await;
         let series = series
             .inspect_err(|e| log::error("history_query_failed", e))
             .ok()?;
@@ -156,8 +179,8 @@ impl Agent {
 
     /// Writes what the history still holds in memory. Called before stopping.
     pub async fn flush(&self) {
-        let mut core = self.core.lock().await;
-        if let Some(history) = &mut core.history
+        let mut kept = self.kept.lock().await;
+        if let Some(history) = &mut kept.history
             && let Err(error) = history.flush().await
         {
             log::error("history_flush_failed", &error);
@@ -166,33 +189,16 @@ impl Agent {
 }
 
 impl Core {
-    fn new(config: &Config, root: &Path) -> Core {
-        let history = History::open(&config.history)
-            .inspect_err(|e| log::error("history_unavailable", e))
-            .ok();
+    fn new(config: &Config, root: &Path, history_info: Option<HistoryInfo>) -> Core {
         Core {
             live: Collector::new(root),
             answer: None,
             judge: Judge::new(config.thresholds, config.essential_services.clone()),
-            history,
-            totals: Totals::default(),
+            history_info,
             sampled: None,
             plugins: Vec::new(),
             series: Vec::new(),
         }
-    }
-
-    /// Records a sample, and lets the daily totals follow it.
-    async fn keep(&mut self, sample: &Sample) {
-        self.series = sample.values.iter().map(|(id, _)| id.clone()).collect();
-        let mut recorded = false;
-        if let Some(history) = &mut self.history {
-            let appended = history.append(sample).await;
-            recorded = appended
-                .inspect_err(|e| log::error("history_append_failed", e))
-                .is_ok();
-        }
-        self.totals.follow(sample, recorded);
     }
 
     /// A collector that sat idle would average its rates over the whole pause, so the latest sample
@@ -206,6 +212,39 @@ impl Core {
         match &self.sampled {
             Some(sample) if idle => sample.clone(),
             _ => reading,
+        }
+    }
+}
+
+impl Kept {
+    /// Records a sample, and lets the daily totals follow it.
+    async fn keep(&mut self, sample: &Sample) {
+        let mut recorded = false;
+        if let Some(history) = &mut self.history {
+            let appended = history.append(sample).await;
+            recorded = appended
+                .inspect_err(|e| log::error("history_append_failed", e))
+                .is_ok();
+        }
+        self.totals.follow(sample, recorded);
+    }
+
+    /// Adds each plugin's sums after the items it reported.
+    async fn add_sums(
+        &mut self,
+        plugins: &mut [Plugin],
+        collected: &[Collected],
+        day: Option<(i64, i64)>,
+    ) {
+        for (plugin, collected) in plugins.iter_mut().zip(collected) {
+            let Ok(report) = &collected.report else {
+                continue;
+            };
+            for sum in &report.sums {
+                let history = self.history.as_ref();
+                let item = self.totals.item(history, &plugin.id, sum, day).await;
+                plugin.items.push(item);
+            }
         }
     }
 }
@@ -227,22 +266,6 @@ fn sample_of(reading: &Reading, plugins: &[Plugin], now: Moment) -> Sample {
         unix_s: now.unix_s(),
         clock_synchronised: reading.clock_synchronised,
         values: series::points(reading, plugins),
-    }
-}
-
-async fn add_sums(
-    plugin: &mut Plugin,
-    collected: &Collected,
-    history: Option<&History>,
-    totals: &mut Totals,
-    day: Option<(i64, i64)>,
-) {
-    let Ok(report) = &collected.report else {
-        return;
-    };
-    for sum in &report.sums {
-        let item = totals.item(history, &plugin.id, sum, day).await;
-        plugin.items.push(item);
     }
 }
 
@@ -285,8 +308,7 @@ impl Source for Agent {
             .sampled
             .as_ref()
             .is_some_and(|r| r.containers.is_some());
-        let history = core.history.as_ref().map(History::info);
-        Capabilities::new(core.series.clone(), history, containers)
+        Capabilities::new(core.series.clone(), core.history_info.clone(), containers)
     }
 }
 
