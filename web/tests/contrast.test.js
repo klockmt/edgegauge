@@ -30,7 +30,6 @@ const GROUNDS = ['page', 'band', 'fill', 'hover'];
 const MARKS = [
 	['focus', 'page'],
 	['focus', 'band'],
-	['chosen', 'fill'],
 	['text', 'band'],
 	['faint', 'band'],
 	['warn', 'on'],
@@ -46,7 +45,7 @@ for (const [theme, colour] of [['dark', dark], ['light', light]]) {
 				assert.ok(measured >= 4.5, `${ink} on ${ground}: ${measured.toFixed(2)}`);
 			}
 		}
-		assert.ok(ratio(colour.strong, colour.on) >= 4.5, 'the chosen period');
+		assert.ok(ratio(colour.page, colour.strong) >= 4.5, 'the chosen period');
 	});
 
 	test(`${theme}: signs and lines meet 3 to 1`, () => {
@@ -58,6 +57,6 @@ for (const [theme, colour] of [['dark', dark], ['light', light]]) {
 }
 
 test('the light theme redefines every colour of the dark one', () => {
-	assert.ok(Object.keys(dark).length >= 14);
+	assert.ok(Object.keys(dark).length >= 13);
 	assert.deepEqual(Object.keys(light).sort(), Object.keys(dark).sort());
 });

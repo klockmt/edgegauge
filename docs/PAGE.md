@@ -1,7 +1,9 @@
 # The page
 
-What the page must do and how it looks. The reference is the mockup in `docs/mockups/3-opencode-mobile/`: open its
-`index.html`, with `?state=problem` or `?state=offline` for the other situations. Its figures are made up.
+What the page must do and how it looks. Its order and touch use come from the mockup in `docs/mockups/3-opencode-mobile/`
+(open its `index.html`, with `?state=problem` or `?state=offline`; its figures are made up). Its look is that of the
+owner's terminal since 2026-12-25: black, white and red, flat blocks of grey with square corners and no frames, a
+coloured bar on the left of a block that needs attention, and the chosen period in reverse video.
 
 It shows the health of a few small servers to one person, who opens it mostly on a phone, for a few seconds, to answer
 "is everything all right?", and sometimes on a PC to look closer.
@@ -39,7 +41,7 @@ From the design review of 2026-12-24. Needed in v0.1:
 
 - Touching a problem leads to the part of the page that shows it.
 - The age of the figures is visible also when everything is all right.
-- A thin border on the chosen period: its background alone stands out too little.
+- The chosen period stands out by more than a shade of grey (it is in reverse video).
 - Text sizes in `rem`, so that the browser's own text size counts.
 - A light theme that follows the system, with its contrast measured again.
 - English and Portuguese from one table of texts.
