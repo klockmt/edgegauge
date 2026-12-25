@@ -1,20 +1,25 @@
-//! Temperatures from the thermal zones and from hwmon.
+//! Temperatures from the thermal zones, from hwmon and from the power supplies.
 //!
-//! The kernel also shows each thermal zone as a hwmon device; those copies are skipped, told by
-//! their `device` link. A sensor that fails or reports nonsense is listed with no temperature.
+//! The kernel also shows each thermal zone as a hwmon device, and a supply's temperature as one and
+//! as a zone too; each sensor is listed once. The hwmon copies are told by their `device` link. A
+//! sensor that fails or reports nonsense is listed with no temperature.
 //!
 //! On some chips a read is a command to the device: it takes milliseconds and can keep a drive
 //! from saving power. Those are asked at most every 9 s, and repeat their last value between.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
+
+mod supplies;
 
 use super::files;
 use crate::api::{SensorKind, Temperature};
 
 const ZONES: &str = "sys/class/thermal";
 const HWMON: &str = "sys/class/hwmon";
+/// Zones and hwmon give millidegrees.
+const MILLI: f64 = 1000.0;
 
 /// NVMe, SATA and UFS drives, and the sensors of memory modules on the I2C bus.
 const SLOW_CHIPS: [&str; 5] = ["nvme", "drivetemp", "ufs", "spd5118", "jc42"];
@@ -38,7 +43,7 @@ fn zones(root: &Path) -> Vec<Temperature> {
         let dir = format!("{ZONES}/thermal_zone{number}");
         let name = files::line(root, &format!("{dir}/type"));
         let name = name.unwrap_or_else(|| format!("thermal_zone{number}"));
-        sensor(name, celsius(root, &format!("{dir}/temp")))
+        sensor(name, celsius(root, &format!("{dir}/temp"), MILLI))
     };
     let numbers = files::numbered(root, ZONES, "thermal_zone", "");
     numbers.into_iter().map(zone).collect()
@@ -50,19 +55,22 @@ impl TemperatureReader {
         if !root.join(ZONES).is_dir() && !root.join(HWMON).is_dir() {
             return None;
         }
+        let supplies = supplies::names(root);
+        let of_supply = |name: &String| supplies::sensors(root, name);
+        let supplied: Vec<Temperature> = supplies.iter().flat_map(of_supply).collect();
         let mut sensors = zones(root);
-        for number in files::numbered(root, HWMON, "hwmon", "") {
+        sensors.retain(|zone| !supplied.iter().any(|s| s.name == zone.name));
+        let chips = files::numbered(root, HWMON, "hwmon", "").into_iter();
+        for number in chips.filter(|n| !is_a_copy(root, *n, &supplies)) {
             sensors.extend(self.device(root, number, now));
         }
+        sensors.extend(supplied);
         Some(unique(sensors))
     }
 
-    /// The sensors of one hwmon device, none when it only repeats a thermal zone.
+    /// The sensors of one hwmon device.
     fn device(&mut self, root: &Path, number: u32, now: Instant) -> Vec<Temperature> {
         let dir = format!("{HWMON}/hwmon{number}");
-        if repeats_a_zone(root, &dir) {
-            return Vec::new();
-        }
         let chip = files::line(root, &format!("{dir}/name"));
         let chip = chip.unwrap_or_else(|| format!("hwmon{number}"));
         let inputs = files::numbered(root, &dir, "temp", "_input");
@@ -81,12 +89,12 @@ impl TemperatureReader {
 
     fn value(&mut self, root: &Path, chip: &str, path: String, now: Instant) -> Option<f64> {
         if !SLOW_CHIPS.contains(&chip) {
-            return celsius(root, &path);
+            return celsius(root, &path, MILLI);
         }
         match self.slow.get(&path) {
             Some((asked, value)) if now.saturating_duration_since(*asked) < SLOW_EVERY => *value,
             _ => {
-                let value = celsius(root, &path);
+                let value = celsius(root, &path, MILLI);
                 self.slow.insert(path, (now, value));
                 value
             }
@@ -110,26 +118,27 @@ fn name_of(chip: &str, label: Option<&str>, input: u32, alone: bool) -> String {
 /// A sensor that does not speak for its chip, and so must not stand for its kind. An NVMe drive
 /// holds its limits against `Composite`; a numbered sensor of it may run 30 °C hotter. An AMD
 /// processor's `Tctl` steers the fans and on some models sits up to 27 °C above the die, which
-/// those export as `Tdie`. A power supply's `ambient temp` is the air around it.
+/// those export as `Tdie`.
 fn is_extra(label: &str, chip: &[Option<String>]) -> bool {
     let has = |wanted: &str| chip.iter().flatten().any(|l| l == wanted);
-    let outranked = has("Composite") && label != "Composite" || has("Tdie") && label == "Tctl";
-    outranked || label == "ambient temp"
+    has("Composite") && label != "Composite" || has("Tdie") && label == "Tctl"
 }
 
-fn repeats_a_zone(root: &Path, dir: &str) -> bool {
-    let Ok(target) = std::fs::read_link(root.join(dir).join("device")) else {
+/// Whether a hwmon device belongs to a thermal zone or to a power supply, which are read themselves.
+fn is_a_copy(root: &Path, number: u32, supplies: &BTreeSet<String>) -> bool {
+    let link = format!("{HWMON}/hwmon{number}/device");
+    let Ok(target) = std::fs::read_link(root.join(link)) else {
         return false;
     };
     let name = target.file_name().and_then(|n| n.to_str());
-    name.is_some_and(|n| n.starts_with("thermal_zone"))
+    name.is_some_and(|n| n.starts_with("thermal_zone") || supplies.contains(n))
 }
 
-/// The files give millidegrees. Exactly zero is what a sensor that is off says.
-fn celsius(root: &Path, path: &str) -> Option<f64> {
-    let milli: i64 = files::value(root, path)?;
-    let degrees = milli as f64 / 1000.0;
-    (milli != 0 && degrees > -40.0 && degrees < 150.0).then_some(degrees)
+/// Exactly zero is what a sensor that is off says.
+fn celsius(root: &Path, path: &str, per_degree: f64) -> Option<f64> {
+    let raw: i64 = files::value(root, path)?;
+    let degrees = raw as f64 / per_degree;
+    (raw != 0 && degrees > -40.0 && degrees < 150.0).then_some(degrees)
 }
 
 fn sensor(name: String, temperature_c: Option<f64>) -> Temperature {
@@ -162,10 +171,6 @@ fn kind(name: &str) -> SensorKind {
         SensorKind::Memory
     } else if starts(&STORAGE) {
         SensorKind::Storage
-    } else if starts(&["bat"]) || name.contains("batt") {
-        SensorKind::Battery
-    } else if name.contains("charg") || name.contains("chg") {
-        SensorKind::Charger
     } else {
         SensorKind::Other
     }

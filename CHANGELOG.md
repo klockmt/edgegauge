@@ -51,3 +51,5 @@ All notable changes to this project are written here, in the form of
 - On the AMD processors that shift `Tctl` above the die, the CPU temperature is now `Tdie`.
 - The air temperature a battery gauge reports is no longer shown as the battery's.
 - Drive and memory temperatures are asked of the device at most every 9 s, not every second.
+- A battery or charger temperature is told by the type of its power supply and listed once; a sensor
+  is no longer taken for one because of its name.

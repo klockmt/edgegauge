@@ -1,6 +1,8 @@
 use super::*;
 use crate::collect::testing::Tree;
 
+mod phone;
+
 /// One reading by a collector that has read nothing yet.
 fn read(root: &Path) -> Option<Vec<Temperature>> {
     TemperatureReader::default().read(root, Instant::now())
@@ -121,18 +123,6 @@ fn takes_the_die_temperature_over_a_shifted_tctl() {
 }
 
 #[test]
-fn does_not_take_the_air_around_a_battery_for_the_battery() {
-    let tree = Tree::new();
-    let gauge = [("temp", "31000"), ("ambient temp", "44000")];
-    labelled(&tree, 0, "BAT0", &gauge);
-    let wanted = [
-        ("BAT0 temp", SensorKind::Battery),
-        ("BAT0 ambient temp", SensorKind::Other),
-    ];
-    assert_eq!(kinds(&tree), named(&wanted));
-}
-
-#[test]
 fn asks_a_slow_sensor_again_only_after_nine_seconds() {
     let tree = Tree::new();
     let at = |temp: &str| {
@@ -159,9 +149,8 @@ fn tells_what_a_sensor_measures() {
         ("x86_pkg_temp", SensorKind::Cpu),
         ("ddr-thermal", SensorKind::Memory),
         ("ufs-thermal", SensorKind::Storage),
-        ("bat0", SensorKind::Battery),
-        ("pm-batt-therm", SensorKind::Battery),
-        ("charger-thermal", SensorKind::Charger),
+        ("battery-thermal", SensorKind::Other),
+        ("charger-thermal", SensorKind::Other),
         ("aoss0-thermal", SensorKind::Other),
     ];
     for (name, wanted) in cases {
