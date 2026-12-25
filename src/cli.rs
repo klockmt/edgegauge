@@ -1,21 +1,42 @@
 //! The command line.
 
 use std::fmt;
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 
 pub const USAGE: &str = "\
 edgegauge: read-only monitoring agent
 
-  edgegauge schema <dir>   write the JSON Schemas into <dir>
+  edgegauge serve [options]   read the machine, serve the API and the page
+      --config <file>         configuration (default: none, built-in values)
+      --address <ip>          listen address (default: 127.0.0.1); the port is in the config
+      --demo <dir>            answer from the fixtures in <dir> instead of the machine
+      --demo-state <name>     which status-<name>.json the demo shows (default: ok)
+  edgegauge schema <dir>      write the JSON Schemas into <dir>
   edgegauge version
   edgegauge help
 ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
+    Serve(ServeOptions),
     Schema(PathBuf),
     Version,
     Help,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServeOptions {
+    pub config: Option<PathBuf>,
+    /// Never a wildcard: the server is only reachable where it was told to be.
+    pub address: IpAddr,
+    pub demo: Option<DemoOptions>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DemoOptions {
+    pub dir: PathBuf,
+    pub state: String,
 }
 
 /// What is wrong with the command line.
@@ -34,13 +55,63 @@ impl std::error::Error for UsageError {}
 pub fn parse(args: &[String]) -> Result<Command, UsageError> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
+        ["serve", flags @ ..] => serve(flags).map(Command::Serve),
         ["schema", dir] => Ok(Command::Schema(PathBuf::from(dir))),
         ["version" | "--version" | "-V"] => Ok(Command::Version),
         [] | ["help" | "--help" | "-h"] => Ok(Command::Help),
         _ => Err(UsageError(format!(
-            "arguments {words:?}: expected `schema <dir>`, `version` or `help`"
+            "arguments {words:?}: expected `serve`, `schema <dir>`, `version` or `help`"
         ))),
     }
+}
+
+/// Takes `--name value` out of the flags.
+fn take<'a>(flags: &mut Vec<&'a str>, name: &str) -> Result<Option<&'a str>, UsageError> {
+    let Some(at) = flags.iter().position(|flag| *flag == name) else {
+        return Ok(None);
+    };
+    if at + 1 >= flags.len() {
+        return Err(UsageError(format!("{name}: expected a value after it")));
+    }
+    Ok(flags.drain(at..at + 2).nth(1))
+}
+
+fn address(text: Option<&str>) -> Result<IpAddr, UsageError> {
+    let Some(text) = text else {
+        return Ok(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    };
+    let parsed: Option<IpAddr> = text.parse().ok();
+    let one = parsed.filter(|ip| !ip.to_canonical().is_unspecified());
+    one.ok_or_else(|| {
+        UsageError(format!(
+            "--address {text:?}: expected the IP address of one interface, not a wildcard"
+        ))
+    })
+}
+
+fn serve(flags: &[&str]) -> Result<ServeOptions, UsageError> {
+    let mut flags = flags.to_vec();
+    let config = take(&mut flags, "--config")?.map(PathBuf::from);
+    let address = address(take(&mut flags, "--address")?)?;
+    let dir = take(&mut flags, "--demo")?;
+    let state = take(&mut flags, "--demo-state")?;
+    if let Some(left) = flags.first() {
+        return Err(UsageError(format!("serve: unexpected argument {left:?}")));
+    }
+    if dir.is_none() && state.is_some() {
+        return Err(UsageError(
+            "--demo-state: expected --demo as well".to_owned(),
+        ));
+    }
+    let demo = dir.map(|dir| DemoOptions {
+        dir: PathBuf::from(dir),
+        state: state.unwrap_or("ok").to_owned(),
+    });
+    Ok(ServeOptions {
+        config,
+        address,
+        demo,
+    })
 }
 
 #[cfg(test)]
@@ -56,6 +127,13 @@ mod tests {
         )
     }
 
+    fn options(line: &str) -> ServeOptions {
+        match read(line) {
+            Ok(Command::Serve(options)) => options,
+            other => panic!("{line}: {other:?}"),
+        }
+    }
+
     #[test]
     fn reads_every_command() {
         assert_eq!(read("schema out"), Ok(Command::Schema("out".into())));
@@ -64,11 +142,41 @@ mod tests {
     }
 
     #[test]
+    fn listens_on_loopback_by_default() {
+        let plain = options("serve");
+        assert_eq!(plain.address.to_string(), "127.0.0.1");
+        assert_eq!((plain.config, plain.demo), (None, None));
+    }
+
+    #[test]
+    fn reads_the_serve_options_in_any_order() {
+        let all = options("serve --demo-state problem --address ::1 --demo fx --config c.toml");
+        assert_eq!(all.config, Some("c.toml".into()));
+        assert_eq!(all.address.to_string(), "::1");
+        let demo = all.demo.unwrap();
+        assert_eq!((demo.dir, demo.state.as_str()), ("fx".into(), "problem"));
+        assert_eq!(options("serve --demo fx").demo.unwrap().state, "ok");
+    }
+
+    #[test]
+    fn never_takes_a_wildcard_address() {
+        for address in ["0.0.0.0", "::", "::ffff:0.0.0.0", "localhost", "1.2.3"] {
+            let error = read(&format!("serve --address {address}")).unwrap_err();
+            assert!(error.0.contains(address), "{error}");
+        }
+    }
+
+    #[test]
     fn names_what_it_did_not_understand() {
-        let error = read("schema").unwrap_err().to_string();
-        assert!(
-            error.contains("schema") && error.contains("<dir>"),
-            "{error}"
-        );
+        for (line, wanted) in [
+            ("schema", "<dir>"),
+            ("serve --config", "--config: expected a value"),
+            ("serve --port 1", "\"--port\""),
+            ("serve --demo a --demo b", "\"--demo\""),
+            ("serve --demo-state ok", "expected --demo"),
+        ] {
+            let error = read(line).unwrap_err().to_string();
+            assert!(error.contains(wanted), "{line}: {error}");
+        }
     }
 }

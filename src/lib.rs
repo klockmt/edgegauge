@@ -13,6 +13,7 @@ pub mod plugins;
 pub mod query;
 pub mod schema;
 pub mod series;
+pub mod serve;
 pub mod server;
 pub mod state;
 pub mod sums;
