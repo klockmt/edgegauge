@@ -62,7 +62,8 @@ async fn answers_with_the_latest_sample_and_the_configured_machine() {
     assert_eq!(status.machine.kind, MachineKind::Phone);
     assert_eq!(status.machine.name.as_deref(), Some("given"));
     assert_eq!(status.time.unix_s, now.unix_s());
-    assert_eq!(status.state, State::Ok);
+    // Of the plugin that timed out.
+    assert_eq!(status.state, State::Attention);
     assert_eq!(status.agent_version, env!("CARGO_PKG_VERSION"));
 }
 

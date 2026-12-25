@@ -33,3 +33,5 @@ All notable changes to this project are written here, in the form of
 - The busiest processes, by their program name; command lines are never read.
 - Failed systemd units, a service stuck in a restart loop among them, read over D-Bus.
 - Whether the clock is synchronised, read without root.
+- What is wrong with the machine: full disks, low memory, failed services and what plugins report,
+  worst first. A problem is kept for 30 s, so a value around its limit does not flicker.
