@@ -15,6 +15,8 @@
 mod block;
 #[allow(dead_code)] // until the history uses it
 mod codec;
+#[allow(dead_code)] // until the history uses it
+mod segment;
 
 use std::io;
 
