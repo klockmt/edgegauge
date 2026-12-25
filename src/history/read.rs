@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use super::block::{Block, LEVELS, Stat, decode, read_names};
+use super::block::{Block, LEVELS, Stat, decode, read_names, start_of};
 use super::segment::{NAMES, POINTS, records};
 use super::store::Written;
 use crate::api::{Range, Series};
@@ -64,9 +64,10 @@ fn visit_file(
     }
 }
 
-/// A point shows if it is in the window and nothing written later covers its time.
-fn shows(time: i64, window: Window, covered: &[(i64, i64)]) -> bool {
-    let newer = covered.iter().any(|s| (s.0..=s.1).contains(&time));
+/// A point shows if it is in the window and nothing written later covers its stretch of time.
+fn shows(level: usize, time: i64, window: Window, covered: &[(i64, i64)]) -> bool {
+    let stretch = start_of(level, time);
+    let newer = covered.iter().any(|s| (s.0..=s.1).contains(&stretch));
     !newer && (window.0..window.1).contains(&time)
 }
 
@@ -89,20 +90,22 @@ fn scan(
     mut visit: impl FnMut(usize, i64, Stat),
 ) -> io::Result<()> {
     let mut keep = |covered: &[(i64, i64)], slot, time, stat| {
-        if shows(time, window, covered) {
+        if shows(level, time, window, covered) {
             visit(slot, time, stat);
         }
     };
     let memory = &view.memory[level];
     visit_block(memory, ids, |s, t, p| keep(&[], s, t, p));
-    let mut covered: Vec<(i64, i64)> = memory.spans(LEVELS[level].bucket_s).collect();
+    let stretches = |(first, last)| (start_of(level, first), last);
+    let in_memory = memory.spans(LEVELS[level].bucket_s).map(stretches);
+    let mut covered: Vec<(i64, i64)> = in_memory.collect();
     for file in &view.files[level] {
         let overlaps = file.span.1 >= window.0 && file.span.0 < window.1;
         if overlaps && let Some(bytes) = read_if_there(&file.path)? {
             let each = |s, t, p| keep(&covered, s, t, p);
             visit_file(&bytes, level, ids, window, each);
         }
-        covered.push(file.span);
+        covered.push(stretches(file.span));
     }
     Ok(())
 }
@@ -132,19 +135,13 @@ impl Cell {
     }
 }
 
-/// The points of an answer that a point of `bucket_s` seconds from `time` belongs to.
-fn points_of(time: i64, bucket_s: i64, range: Range) -> std::ops::Range<usize> {
-    let (step, points) = (i64::from(range.step_s), i64::from(range.points));
-    let offset = time - range.from_unix_s;
-    let (start, end) = if bucket_s <= step {
-        let point = offset.div_euclid(step);
-        (point, point + i64::from(offset >= 0))
-    } else {
-        // Longer than a step: every point that starts inside it, so that none is left empty.
-        let after = |o: i64| (o + step - 1).div_euclid(step);
-        (after(offset), after(offset + bucket_s))
-    };
-    start.clamp(0, points) as usize..end.clamp(0, points) as usize
+/// The points of an answer in which a point has samples, recorded from `first` to `last`. A step
+/// is filled by nothing else: a coarser point only spreads over the time it was recorded in.
+fn points_of(first: i64, last: i64, range: Range) -> std::ops::Range<usize> {
+    let step = i64::from(range.step_s);
+    let point = |time: i64| (time - range.from_unix_s).div_euclid(step);
+    let end = i64::from(range.points);
+    point(first).clamp(0, end) as usize..(point(last) + 1).clamp(0, end) as usize
 }
 
 fn column(cells: &[Cell], figure: fn(&Cell) -> f64) -> Vec<Option<f64>> {
@@ -170,8 +167,7 @@ struct Grid {
 impl Grid {
     /// `level` is the index in [`LEVELS`], or past it for the unsynchronised samples.
     fn add(&mut self, slot: usize, time: i64, stat: Stat, level: usize) {
-        let bucket_s = LEVELS.get(level).unwrap_or(&LEVELS[0]).bucket_s;
-        for point in points_of(time, bucket_s, self.range) {
+        for point in points_of(time, time + i64::from(stat.span_s), self.range) {
             self.cells[slot * self.range.points as usize + point].add(stat, level);
         }
     }

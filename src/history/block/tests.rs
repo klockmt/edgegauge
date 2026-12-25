@@ -13,6 +13,7 @@ fn sample() -> Block {
         min: 1.0,
         max: 4.0,
         count: 6,
+        span_s: 50,
     };
     block.push(120, [(&LOAD, Stat::of(1.0)), (&mount, stat)]);
     block

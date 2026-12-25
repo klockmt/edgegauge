@@ -31,6 +31,16 @@ pub const LEVELS: [Level; 4] = [
     level(3_600, None, 90 * DAY, DAY),
 ];
 
+/// The time a level's points are told apart by: the start of the stretch of its length that they
+/// fall in. Level 0 keeps every sample, each at its own time.
+pub fn start_of(level: usize, time: i64) -> i64 {
+    if level == 0 {
+        time
+    } else {
+        time - time.rem_euclid(LEVELS[level].bucket_s)
+    }
+}
+
 const fn level(bucket_s: i64, kept_s: Option<i64>, file_span_s: i64, write_every_s: i64) -> Level {
     Level {
         bucket_s,
@@ -41,12 +51,16 @@ const fn level(bucket_s: i64, kept_s: Option<i64>, file_span_s: i64, write_every
 }
 
 /// One point of one series. A sample of level 0 counts once and has all three figures equal.
+///
+/// The time of its row is that of its first sample; a coarser point never holds a pause.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stat {
     pub mean: f64,
     pub min: f64,
     pub max: f64,
     pub count: u32,
+    /// The seconds from the first sample to the last: the point speaks for nothing else.
+    pub span_s: u32,
 }
 
 impl Stat {
@@ -56,6 +70,7 @@ impl Stat {
             min: value,
             max: value,
             count: 1,
+            span_s: 0,
         }
     }
 }
@@ -200,6 +215,7 @@ fn encode_series(column: &[(u32, Stat)], rows: usize, level: usize, exact: bool)
     if level > 0 {
         put(|s| s.min);
         put(|s| s.max);
+        put(|s| f64::from(s.span_s));
     }
     out
 }
@@ -242,9 +258,10 @@ fn decode_series(body: &[u8], times: &[i64], level: usize) -> Option<Vec<(i64, S
         column()?.into_iter().map(Stat::of).collect()
     } else {
         let (counts, means) = (column()?, column()?);
-        let (mins, maxs) = (column()?, column()?);
+        let (mins, maxs, spans) = (column()?, column()?, column()?);
         let stat = |i: usize| Stat {
             count: counts[i] as u32,
+            span_s: spans[i] as u32,
             mean: means[i],
             min: mins[i],
             max: maxs[i],

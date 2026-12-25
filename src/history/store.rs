@@ -10,7 +10,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use super::block::{Block, LEVELS, LONGEST_GAP_S, encode, new_names, read_names};
+use super::block::{Block, LEVELS, LONGEST_GAP_S, encode, new_names, read_names, start_of};
 use super::segment::{self, Header, NAMES, POINTS, file_header, record, records};
 use crate::series::SeriesId;
 
@@ -98,7 +98,7 @@ pub struct Store {
     limit: u64,
     disk: Box<dyn Disk>,
     /// Held for as long as the store lives.
-    _lock: File,
+    _lock: Lock,
     /// In the order they were started.
     segments: Vec<Segment>,
     /// Bytes of files that are not the history's: they count, and are left alone.
@@ -107,7 +107,19 @@ pub struct Store {
     active: [Option<Active>; 4],
 }
 
-fn lock(dir: &Path) -> io::Result<File> {
+/// The lock on the directory, unlocked by hand: a child being started holds a copy of the
+/// descriptor until it execs, and closing only ours would leave the lock taken until then.
+#[derive(Debug)]
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // Nothing to do about a failure: closing the file is all that is left.
+        let _ = self.0.unlock();
+    }
+}
+
+fn lock(dir: &Path) -> io::Result<Lock> {
     let mut options = OpenOptions::new();
     options.create(true).write(true).truncate(false).mode(0o600);
     let file = options.open(dir.join(LOCK_NAME))?;
@@ -117,7 +129,7 @@ fn lock(dir: &Path) -> io::Result<File> {
         }
         TryLockError::Error(error) => error,
     })?;
-    Ok(file)
+    Ok(Lock(file))
 }
 
 fn file_name(seq: u64, level: usize) -> String {
@@ -274,7 +286,9 @@ impl Store {
         let (start, end) = segment.span?;
         let cap = (self.limit / FILES_IN_LIMIT).clamp(FILE_CAP.0, FILE_CAP.1);
         let shape = LEVELS[level];
-        let next = first > end && first - end <= shape.bucket_s + LONGEST_GAP_S;
+        // Two writings of one stretch of time never share a file: the later one wins by file.
+        let later = start_of(level, first) > start_of(level, end);
+        let next = later && first - end <= shape.bucket_s + LONGEST_GAP_S;
         let in_order = next && last - start < shape.file_span_s;
         (in_order && segment.size < cap).then_some(active)
     }

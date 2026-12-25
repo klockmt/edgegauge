@@ -127,3 +127,14 @@ fn leaves_a_file_as_it_was_when_an_append_fails() {
     );
     assert_eq!(fs::read(&path).unwrap(), b"onetwo");
 }
+
+#[test]
+fn is_free_at_once_while_a_child_still_has_a_copy_of_the_lock() {
+    let dir = TempDir::new("copy");
+    let store = open(&dir);
+    // What a child being started holds until it execs: the same open file, a second time.
+    let copy = store._lock.0.try_clone().unwrap();
+    drop(store);
+    open(&dir);
+    drop(copy);
+}

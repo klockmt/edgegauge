@@ -78,6 +78,21 @@ fn gives_an_exact_column_back_to_the_last_bit() {
 }
 
 #[test]
+fn keeps_byte_counts_to_the_byte_and_rates_to_a_whole_byte_from_100_000() {
+    // Memory, an empty swap, an 8 TB disk and 9 PB, near the last integer an `f64` holds.
+    let sizes = [
+        5_905_580_032.0,
+        0.0,
+        8_001_563_222_016.0,
+        9_007_199_254_740_991.0,
+    ];
+    assert_eq!(round_trip(&sizes).0, sizes);
+    // A rate is a quotient: one busy sample makes its whole block whole bytes per second.
+    assert_eq!(round_trip(&[0.4, 1_234_567.89]).0, [0.0, 1_234_568.0]);
+    assert_eq!(round_trip(&[0.4, 99_999.999_9]).0, [0.4, 100_000.0]);
+}
+
+#[test]
 fn keeps_what_cannot_be_scaled_as_it_is() {
     let huge = [1e300, -2.5, f64::INFINITY];
     assert_eq!(round_trip(&huge).0, huge);
