@@ -62,3 +62,4 @@ All notable changes to this project are written here, in the form of
   (`tmpfiles.d`), in `packaging/`, and the configuration of a phone in `config/phone.toml`.
 - `scripts/build-release`: the static ARM64 release binary, the same bytes from any checkout and
   with no path of the build machine in it.
+- How to install, check, update, go back and remove, in `docs/INSTALL.md`.
