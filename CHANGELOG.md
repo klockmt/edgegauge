@@ -6,3 +6,5 @@ All notable changes to this project are written here, in the form of
 ## [Unreleased]
 
 ### Added
+
+- The `edgegauge.plugin/v1` format, with daily sums a plugin declares.
