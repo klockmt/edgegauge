@@ -69,10 +69,12 @@ fn device(root: &Path, number: u32) -> Vec<Temperature> {
 }
 
 /// A sensor that does not speak for its chip, and so must not stand for its kind. An NVMe drive
-/// holds its limits against `Composite`; a numbered sensor of it may run 30 °C hotter.
+/// holds its limits against `Composite`; a numbered sensor of it may run 30 °C hotter. An AMD
+/// processor's `Tctl` steers the fans and on some models sits up to 27 °C above the die, which
+/// those export as `Tdie`.
 fn is_extra(label: &str, chip: &[Option<String>]) -> bool {
     let has = |wanted: &str| chip.iter().flatten().any(|l| l == wanted);
-    has("Composite") && label != "Composite"
+    has("Composite") && label != "Composite" || has("Tdie") && label == "Tctl"
 }
 
 fn repeats_a_zone(root: &Path, dir: &str) -> bool {
@@ -244,6 +246,22 @@ mod tests {
             ("drivetemp", SensorKind::Storage),
         ];
         assert_eq!(kinds(&tree), named(&wanted));
+    }
+
+    #[test]
+    fn takes_the_die_temperature_over_a_shifted_tctl() {
+        let tree = Tree::new();
+        let shifted = [("Tctl", "72000"), ("Tdie", "45000"), ("Tccd1", "47000")];
+        labelled(&tree, 0, "k10temp", &shifted);
+        labelled(&tree, 1, "zenpower", &[("Tctl", "46000")]);
+        let wanted = [
+            ("k10temp Tctl", SensorKind::Other),
+            ("k10temp Tdie", SensorKind::Cpu),
+            ("k10temp Tccd1", SensorKind::Cpu),
+            ("zenpower Tctl", SensorKind::Cpu),
+        ];
+        assert_eq!(kinds(&tree), named(&wanted));
+        assert_eq!(of_cpu(&read(tree.root()).expect("sensors")), Some(47.0));
     }
 
     #[test]
