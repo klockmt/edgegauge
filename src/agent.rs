@@ -80,22 +80,11 @@ struct Core {
 impl Agent {
     /// The agent and its sampler, reading the machine below `root` (`/`).
     pub fn new(config: Config, root: &Path) -> (Arc<Agent>, Sampler) {
-        let history = History::open(&config.history)
-            .inspect_err(|e| log::error("history_unavailable", e))
-            .ok();
         let sampler = Sampler {
             collector: Collector::new(root),
             plugins: Plugins::new(&config.plugins),
         };
-        let core = Core {
-            live: Collector::new(root),
-            answer: None,
-            judge: Judge::new(config.thresholds, config.essential_services.clone()),
-            history,
-            sampled: None,
-            plugins: Vec::new(),
-            series: Vec::new(),
-        };
+        let core = Core::new(&config, root);
         let agent = Agent {
             config,
             zone: TimeZone::system(),
@@ -115,11 +104,7 @@ impl Agent {
             clock_synchronised: reading.clock_synchronised,
             values,
         };
-        if let Some(history) = &mut core.history
-            && let Err(error) = history.append(&sample).await
-        {
-            log::error("history_append_failed", &error);
-        }
+        core.append(&sample).await;
         let day = self.today(&reading, now);
         for (plugin, collected) in plugins.iter_mut().zip(&collected) {
             add_sums(plugin, collected, core.history.as_ref(), day).await;
@@ -178,6 +163,29 @@ impl Agent {
 }
 
 impl Core {
+    fn new(config: &Config, root: &Path) -> Core {
+        let history = History::open(&config.history)
+            .inspect_err(|e| log::error("history_unavailable", e))
+            .ok();
+        Core {
+            live: Collector::new(root),
+            answer: None,
+            judge: Judge::new(config.thresholds, config.essential_services.clone()),
+            history,
+            sampled: None,
+            plugins: Vec::new(),
+            series: Vec::new(),
+        }
+    }
+
+    async fn append(&mut self, sample: &Sample) {
+        if let Some(history) = &mut self.history
+            && let Err(error) = history.append(sample).await
+        {
+            log::error("history_append_failed", &error);
+        }
+    }
+
     /// A collector that sat idle would average its rates over the whole pause, so the latest sample
     /// is answered while it catches up.
     async fn read_live(&mut self, now: Instant) -> Reading {

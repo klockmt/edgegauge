@@ -98,20 +98,23 @@ fn serve(flags: &[&str]) -> Result<ServeOptions, UsageError> {
     if let Some(left) = flags.first() {
         return Err(UsageError(format!("serve: unexpected argument {left:?}")));
     }
+    Ok(ServeOptions {
+        config,
+        address,
+        demo: demo(dir, state)?,
+    })
+}
+
+fn demo(dir: Option<&str>, state: Option<&str>) -> Result<Option<DemoOptions>, UsageError> {
     if dir.is_none() && state.is_some() {
         return Err(UsageError(
             "--demo-state: expected --demo as well".to_owned(),
         ));
     }
-    let demo = dir.map(|dir| DemoOptions {
+    Ok(dir.map(|dir| DemoOptions {
         dir: PathBuf::from(dir),
         state: state.unwrap_or("ok").to_owned(),
-    });
-    Ok(ServeOptions {
-        config,
-        address,
-        demo,
-    })
+    }))
 }
 
 #[cfg(test)]

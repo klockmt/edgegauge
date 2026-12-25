@@ -163,6 +163,7 @@ type Point = (SeriesId, Option<f64>);
 /// What the history records of one sample: every figure above that could be read.
 pub fn points(reading: &Reading, plugins: &[Plugin]) -> Vec<(SeriesId, f64)> {
     let mut all = machine_points(reading);
+    all.extend(network_points(reading));
     all.extend(reading.cpu.cores.iter().flatten().flat_map(core_points));
     all.extend(reading.disks.iter().flatten().flat_map(disk_points));
     all.extend(reading.temperatures.iter().flatten().map(sensor_point));
@@ -174,7 +175,6 @@ pub fn points(reading: &Reading, plugins: &[Plugin]) -> Vec<(SeriesId, f64)> {
 fn machine_points(reading: &Reading) -> Vec<Point> {
     let bytes = |figure: Option<u64>| figure.map(|b| b as f64);
     let (cpu, memory) = (&reading.cpu, &reading.memory);
-    let first = reading.network.iter().flatten().next();
     vec![
         (SeriesId::CpuUsagePct, cpu.usage_pct),
         (SeriesId::CpuTemperatureC, cpu.temperature_c),
@@ -185,14 +185,17 @@ fn machine_points(reading: &Reading) -> Vec<Point> {
             bytes(memory.available_bytes),
         ),
         (SeriesId::SwapUsedBytes, bytes(memory.swap_used_bytes)),
-        (
-            SeriesId::NetworkRxBytesPerS,
-            first.and_then(|i| i.rx_bytes_per_s),
-        ),
-        (
-            SeriesId::NetworkTxBytesPerS,
-            first.and_then(|i| i.tx_bytes_per_s),
-        ),
+    ]
+}
+
+/// The first interface is the one with the default route.
+fn network_points(reading: &Reading) -> [Point; 2] {
+    let first = reading.network.iter().flatten().next();
+    let rx = first.and_then(|i| i.rx_bytes_per_s);
+    let tx = first.and_then(|i| i.tx_bytes_per_s);
+    [
+        (SeriesId::NetworkRxBytesPerS, rx),
+        (SeriesId::NetworkTxBytesPerS, tx),
     ]
 }
 
