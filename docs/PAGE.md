@@ -30,6 +30,7 @@ From the design review of 2026-12-24. Needed in v0.1:
 
 - Touching a problem leads to the part of the page that shows it.
 - The age of the figures is visible also when everything is all right.
+- A thin border on the chosen period: its background alone stands out too little.
 - Text sizes in `rem`, so that the browser's own text size counts.
 - A light theme that follows the system, with its contrast measured again.
 - English and Portuguese from one table of texts.

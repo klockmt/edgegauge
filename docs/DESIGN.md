@@ -44,7 +44,7 @@ Until v0.3 each machine has its own page. x86 and other distros are listed as su
 | History | A local file of at most 1 GB, written in blocks every 5 minutes; at the limit the oldest data goes first. The limit is set in the agent's configuration file | Few flash writes; a power cut loses at most 5 minutes. Estimate, not measured: about 200 MB in the first year for 150 figures |
 | Where it is stored | `StateDirectory=edgegauge`, in `/var` | Works with `DynamicUser`: systemd keeps the directory and gives it to the service's user at each start. `/usr` stays immutable, and the file survives an image update |
 | Samples before the clock is right | Shown on the page, never written to the history until the clock is synchronised | The phone starts with a wrong date until the network sets it; wrong times would corrupt the levels |
-| History from a newer version | Never changed: the older agent leaves the file alone and starts another one | The phone's image can roll back by itself, and a rollback must not cost the history |
+| History from a newer version | Never changed: the older agent leaves the file alone and starts another one. All files count together towards the 1 GB, and the oldest goes first | The phone's image can roll back by itself, and a rollback must not cost the history |
 | State of an item | The agent, not the page, decides ok / attention / problem | Page, hub and alerts always agree |
 
 History levels:
@@ -107,6 +107,9 @@ Starting thresholds:
 | Machine without answer | 1 min | 3 min |
 | Temperature and battery | the phone's existing limits | the phone's existing limits |
 
+Thresholds and essential services are set in the agent's configuration file. On the phone the essential ones are SSH,
+Tailscale and AdGuard: without them it cannot be reached, or the home has no DNS.
+
 ### Access and install
 
 | Topic | Decision | Why |
@@ -138,9 +141,8 @@ Starting thresholds:
 For v0.1:
 
 - The exact form in which a plugin declares what to add up.
-- Whether the two files of a rollback both count towards the 1 GB, and what happens to them after the next update.
+- Whether the newer agent joins the file an older one wrote during a rollback, or only reads it.
 - Temperature limits on machines without a plugin: the core reads the sensors, but only the phone has limits today.
-- Which services are essential, and where that and the thresholds are set.
 
 For v0.2:
 
