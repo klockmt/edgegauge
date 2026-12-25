@@ -1,6 +1,6 @@
 // A chart of the history: lit lamps with gaps, the lowest-to-highest band, and the range as text.
 import { bandLamps, columnsFor, extent, firstRecorded, lampsPath, lineLamps, niceTop, panelPath, ROWS } from './chart.js';
-import { GUIDES, guideRow, guidesPath, GUTTER, HALF_ROWS, hanging } from './chart.js';
+import { GUIDES, guideRow, guidesPath, GUTTER, HALF_ROWS, hanging, MIRRORED_ROWS } from './chart.js';
 import { isNumber } from './format.js';
 import { h } from './dom.js';
 
@@ -37,27 +37,30 @@ function labelOf(spec, lines, model) {
 function litBy(line, spec, top, columns) {
 	if (!spec.mirrored) return lineLamps(line.data.mean, top, columns);
 	const lit = lineLamps(line.data.mean, top, columns, HALF_ROWS);
-	return line.at ? hanging(lit, 2 * HALF_ROWS) : lit;
+	return line.at ? hanging(lit, MIRRORED_ROWS) : lit;
 }
 
-// The rows of 20, 40, 60 and 80, brighter and with their figure on the left.
-function guides(spec, columns) {
-	const label = (guide) => h('text', { class: 'guide-label', x: -1, y: guideRow(guide) + 0.5 }, spec.format(guide));
-	return [h('path', { class: 'guide', d: guidesPath(columns) }), GUIDES.map(label)];
+// The rows a chart is read by, with their labels: the zero of a mirrored one, or 20, 40, 60 and 80.
+const guidesOf = (spec) =>
+	spec.mirrored ? [{ row: HALF_ROWS, text: '0' }] : GUIDES.map((value) => ({ row: guideRow(value), text: spec.guide(value) }));
+
+function guidesView(spec, columns) {
+	const guides = guidesOf(spec);
+	const label = ({ row, text }) => h('text', { class: 'guide-label', x: -1, y: row + 0.5 }, text);
+	return [h('path', { class: 'guide', d: guidesPath(columns, guides.map((g) => g.row)) }), guides.map(label)];
 }
 
 function drawing(spec, lines, top, model) {
 	const band = lines.length === 1 && model.history.step >= BAND_FROM_STEP_S;
-	const gutter = spec.guides ? GUTTER : 0;
-	const columns = columnsFor(model.plotWidths.get(spec.id), gutter);
+	const columns = columnsFor(model.plotWidths.get(spec.id));
 	const paths = lines.flatMap((line) => [
 		band ? h('path', { class: 'spread', d: lampsPath(bandLamps(line.data.min, line.data.max, top, columns)) }) : null,
 		h('path', { class: `line line-${line.at}`, d: lampsPath(litBy(line, spec, top, columns)) }),
 	]);
-	const rows = spec.mirrored ? 2 * HALF_ROWS : ROWS;
-	const attrs = { class: 'plot', viewBox: `${-1 - gutter} -1 ${columns + 2 + gutter} ${rows + 2}`, role: 'img' };
+	const rows = spec.mirrored ? MIRRORED_ROWS : ROWS;
+	const attrs = { class: 'plot', viewBox: `${-1 - GUTTER} -1 ${columns + 2 + GUTTER} ${rows + 2}`, role: 'img' };
 	const off = h('path', { class: 'off', d: panelPath(columns, rows) });
-	return h('svg', { ...attrs, 'aria-label': labelOf(spec, lines, model) }, off, spec.guides ? guides(spec, columns) : null, paths);
+	return h('svg', { ...attrs, 'aria-label': labelOf(spec, lines, model) }, off, guidesView(spec, columns), paths);
 }
 
 function scaleAxis(spec, lines, top, words) {
@@ -107,8 +110,9 @@ function recorded(spec, model) {
 }
 
 /**
- * `spec`: `{ id, title, current, format, top?, floor?, scale?, mirrored?, guides?, lines: [{ series, name? }] }`,
- * `guides` only on a scale of 100. A figure that was never read gets no chart at all.
+ * `spec`: `{ id, title, current, format, top?, floor?, scale?, lines: [{ series, name? }] }` and
+ * `mirrored: true`, or a scale of 100 and `guide`, which words the value of a guide. A figure that
+ * was never read gets no chart at all.
  */
 export function chartView(spec, model) {
 	const lines = recorded(spec, model);

@@ -42,9 +42,8 @@ test('the band lights from the lowest to the highest, and nothing in a gap', () 
 });
 
 test('lamps keep their size: a wider panel has more of them', () => {
-	assert.equal(columnsFor(360), 88);
-	assert.equal(columnsFor(720), 178);
-	assert.equal(columnsFor(720, 6), 172);
+	assert.equal(columnsFor(360), 82);
+	assert.equal(columnsFor(720), 172);
 	assert.equal(columnsFor(undefined), columnsFor(0));
 	assert.equal(columnsFor(10), 30);
 });
@@ -58,7 +57,7 @@ test('hanging lamps start at the top and grow down', () => {
 test('each guide is on the row its own value lights', () => {
 	assert.deepEqual(GUIDES.map(guideRow), [4, 8, 12, 16]);
 	for (const guide of GUIDES) assert.deepEqual(lineLamps([guide], 100, 2)[0], [0, guideRow(guide)]);
-	assert.equal(guidesPath(40), 'M.5 4.5H40M.5 8.5H40M.5 12.5H40M.5 16.5H40');
+	assert.equal(guidesPath(40, [4, 14]), 'M.5 4.5H40M.5 14.5H40');
 });
 
 test('lamps and panel as paths', () => {

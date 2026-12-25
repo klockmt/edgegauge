@@ -8,7 +8,8 @@ coloured bar on the left of a block that needs attention, and the chosen period 
 A chart is a panel of round lamps, 4 px each, dim where they are off. The line is green, or in the colour of the
 problem its block has. On the network's chart what is received rises from the middle in green and what is sent hangs
 from it in blue, both on one scale. A gap in the history stays dark.
-Charts in percent have brighter rows at 20, 40, 60 and 80%, with the figure on the left; one row of lamps is 5%.
+Brighter rows mark 20, 40, 60 and 80 on the charts in percent and in °C, where one row of lamps is 5, and the zero in
+the middle of the network's chart; their figures are on the left.
 
 It shows the health of a few small servers to one person, who opens it mostly on a phone, for a few seconds, to answer
 "is everything all right?", and sometimes on a PC to look closer.
