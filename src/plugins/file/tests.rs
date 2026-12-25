@@ -162,7 +162,8 @@ fn keep_replacing(dir: &TempDir, path: &Path, texts: [&str; 2], stop: &AtomicBoo
 fn reads_one_whole_version_of_a_file_being_replaced() {
     let dir = dir("replaced");
     let short = report("a");
-    let long = short.replace(r#""en":"T""#, &format!(r#""en":"{}""#, "x".repeat(2000)));
+    // Longer inside the object, so that any part of it is not a report.
+    let long = short.replace("[]", &format!("[{}]", " ".repeat(2000)));
     let path = metrics(&dir, "a.json", &short);
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
