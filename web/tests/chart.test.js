@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bandLamps, columnsFor, extent, firstRecorded, lampsPath, lineLamps, niceTop, panelPath, ROWS } from '../chart.js';
+import { bandLamps, columnsFor, extent, firstRecorded, hanging, lampsPath, lineLamps, niceTop, panelPath, ROWS } from '../chart.js';
 
 const BOTTOM = ROWS - 1;
 const columnsLit = (lamps) => [...new Set(lamps.map(([column]) => column))];
@@ -46,6 +46,12 @@ test('lamps keep their size: a wider panel has more of them', () => {
 	assert.equal(columnsFor(720), 178);
 	assert.equal(columnsFor(undefined), columnsFor(0));
 	assert.equal(columnsFor(10), 30);
+});
+
+test('hanging lamps start at the top and grow down', () => {
+	const lit = lineLamps([0, 100], 100, 2, 4);
+	assert.deepEqual(lit, [[0, 3], [1, 0], [1, 1], [1, 2]]);
+	assert.deepEqual(hanging(lit, 8), [[0, 4], [1, 7], [1, 6], [1, 5]]);
 });
 
 test('lamps and panel as paths', () => {

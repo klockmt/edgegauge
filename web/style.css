@@ -164,8 +164,8 @@ button.row:focus-visible { outline-offset: -3px; }
 .plot path { fill: none; stroke-linecap: round; }
 .off { stroke: var(--off); stroke-width: .5; stroke-dasharray: .01 .99; }
 .line { stroke: var(--lit); stroke-width: .8; }
-/* Smaller lamps, so that the second line differs by more than colour. */
-.line-1 { stroke: var(--focus); stroke-width: .5; }
+/* The second line also differs by its place: it hangs from the middle. */
+.line-1 { stroke: var(--focus); }
 .spread { stroke: var(--lit); stroke-width: .6; opacity: .35; }
 /* Green says all is well: a block with a problem has its line in the colour of the problem. */
 .metric:has(> .attention) :is(.line-0, .spread) { stroke: var(--warn); }
@@ -186,7 +186,7 @@ button.row:focus-visible { outline-offset: -3px; }
 .legend > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 1rem; padding: .125rem 0; }
 .legend dt { color: var(--weak); display: flex; align-items: center; gap: .5rem; }
 .legend dt::before { content: ""; width: 1rem; height: .25rem; background: radial-gradient(circle, var(--lit) 60%, transparent 65%) 0 0 / .25rem .25rem; }
-.legend .key-1::before { background-image: radial-gradient(circle, var(--focus) 35%, transparent 40%); }
+.legend .key-1::before { background-image: radial-gradient(circle, var(--focus) 60%, transparent 65%); }
 .legend dd { margin-left: auto; }
 
 .pairs { padding: 0 var(--edge); }

@@ -90,7 +90,7 @@ function networkChart(model, first) {
 	];
 	const current = first.rx_bytes_per_s ?? first.tx_bytes_per_s;
 	// A quiet hour still has a scale of at least 1 kbit/s.
-	const spec = { id: 'sec-network', title: words.t('network'), current, format: format.bitRate, floor: 125 };
+	const spec = { id: 'sec-network', title: words.t('network'), current, format: format.bitRate, floor: 125, mirrored: true };
 	return chartView({ ...spec, lines }, model);
 }
 
