@@ -23,3 +23,4 @@ All notable changes to this project are written here, in the form of
 - `edgegauge serve`: loopback by default, never a wildcard address, the history flushed on SIGTERM.
 - A guide for development, with who owns which file, in `docs/DEVELOPMENT.md`.
 - The plugin schema states the id and `ttl_s` limits the agent checks.
+- Reports in `metrics.d`, valid for their `ttl_s`, read only from files nobody but root and the agent can write.
