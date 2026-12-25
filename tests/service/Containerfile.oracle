@@ -1,3 +1,6 @@
 # The VM's kind of system.
 FROM docker.io/library/oraclelinux:10
 RUN dnf install -q -y systemd dbus-broker iproute tzdata procps-ng python3 && dnf clean all
+# Without host keys it restarts every 42 s: two readings around its first restart differ, and the
+# comparison of the figures inside and outside the sandbox failed now and then.
+RUN systemctl mask sshd.service
