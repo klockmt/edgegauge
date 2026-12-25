@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Syntax-checks the page's scripts (web/) and runs its tests: every script of web/tests/ and of
+# any folder beside web/. docs/ holds mockups, which are neither.
+# Usage: scripts/check-page [repository]
+set -euo pipefail
+cd "${1:-.}"
+cd "$(git rev-parse --show-toplevel)"
+
+# Tracked or new, and not ignored.
+scripts() {
+	git ls-files -co --exclude-standard -- '*.js' '*.mjs' '*.cjs' |
+		while IFS= read -r file; do
+			if [ -f "$file" ]; then printf '%s\n' "$file"; fi
+		done
+}
+
+# node --check reads one script at a time.
+scripts | awk '/^web\//' | xargs -r -d '\n' -n1 node --check
+scripts | awk '/^web\/tests\// || !/^(web|docs)\//' |
+	xargs -r -d '\n' node --test --test-reporter=dot

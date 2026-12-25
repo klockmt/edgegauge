@@ -23,3 +23,7 @@ All notable changes to this project are written here, in the form of
 - `edgegauge serve`: loopback by default, never a wildcard address, the history flushed on SIGTERM.
 - A guide for development, with who owns which file, in `docs/DEVELOPMENT.md`.
 - The plugin schema states the id and `ttl_s` limits the agent checks.
+- Daily sums are read from the history once and then follow each sample, not read again every 10 s.
+- `--help` after any command prints the usage; `schema --help` no longer writes a `--help` directory.
+- In the demo each curve ends at the figure of the chosen state.
+- The check runs the page's tests with `node --test`; `web/tests/` is not embedded in the binary.

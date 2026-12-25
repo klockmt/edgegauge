@@ -14,7 +14,7 @@ edgegauge: read-only monitoring agent
       --demo-state <name>     which status-<name>.json the demo shows (default: ok)
   edgegauge schema <dir>      write the JSON Schemas into <dir>
   edgegauge version
-  edgegauge help
+  edgegauge help              this text, also after any command as --help or -h
 ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,11 +54,15 @@ impl std::error::Error for UsageError {}
 /// Reads the arguments that follow the program's name.
 pub fn parse(args: &[String]) -> Result<Command, UsageError> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    // Before anything else: `schema --help` must not write into a directory of that name.
+    if words.iter().any(|word| matches!(*word, "--help" | "-h")) {
+        return Ok(Command::Help);
+    }
     match words.as_slice() {
         ["serve", flags @ ..] => serve(flags).map(Command::Serve),
         ["schema", dir] => Ok(Command::Schema(PathBuf::from(dir))),
         ["version" | "--version" | "-V"] => Ok(Command::Version),
-        [] | ["help" | "--help" | "-h"] => Ok(Command::Help),
+        [] | ["help"] => Ok(Command::Help),
         _ => Err(UsageError(format!(
             "arguments {words:?}: expected `serve`, `schema <dir>`, `version` or `help`"
         ))),
@@ -142,6 +146,22 @@ mod tests {
         assert_eq!(read("schema out"), Ok(Command::Schema("out".into())));
         assert_eq!(read("--version"), Ok(Command::Version));
         assert_eq!(read(""), Ok(Command::Help));
+    }
+
+    #[test]
+    fn gives_help_after_any_command() {
+        for line in [
+            "--help",
+            "-h",
+            "serve --help",
+            "serve -h",
+            "serve --demo fx --help",
+            "schema --help",
+            "schema -h",
+            "version --help",
+        ] {
+            assert_eq!(read(line), Ok(Command::Help), "{line}");
+        }
     }
 
     #[test]

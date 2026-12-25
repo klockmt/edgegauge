@@ -1,6 +1,7 @@
 //! `serve --demo <dir>`: answers from the made-up figures of `fixtures/`, so that the page can be
 //! built against a real server. `--demo-state <name>` picks `status-<name>.json`.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
 
@@ -8,14 +9,17 @@ use serde::de::DeserializeOwned;
 
 use crate::agent::Moment;
 use crate::api::{Capabilities, HistoryAnswer, HistoryInfo, Period, Range, Series, Status};
+use crate::collect::Reading;
 use crate::config::MAX_HISTORY_BYTES;
 use crate::query::{HistoryQuery, Span};
-use crate::series::SeriesId;
+use crate::series::{self, SeriesId};
 use crate::server::Source;
 
 #[derive(Debug)]
 pub struct Demo {
     status: Status,
+    /// The status's figures by series: where each curve has to end.
+    figures: HashMap<SeriesId, f64>,
     histories: Vec<(Period, HistoryAnswer)>,
 }
 
@@ -44,8 +48,10 @@ impl Demo {
             let name = format!("history-{}.json", period.name());
             Ok((period, read(dir, &name)?))
         };
+        let status: Status = read(dir, &format!("status-{state}.json"))?;
         Ok(Demo {
-            status: read(dir, &format!("status-{state}.json"))?,
+            figures: figures(&status),
+            status,
             histories: Period::ALL
                 .map(history)
                 .into_iter()
@@ -74,10 +80,41 @@ impl Demo {
     fn answer(&self, query: &HistoryQuery, range: Range) -> HistoryAnswer {
         let series = query.series.iter().map(|id| {
             let gaps = || Series::gaps(id.clone(), range.points);
-            self.column(query.span, id).cloned().unwrap_or_else(gaps)
+            let figure = self.figures.get(id).copied();
+            let recorded = self.column(query.span, id).zip(figure);
+            recorded.map_or_else(gaps, |(series, figure)| ending_at(series.clone(), figure))
         });
         HistoryAnswer::new(range, series.collect())
     }
+}
+
+fn figures(status: &Status) -> HashMap<SeriesId, f64> {
+    let reading = Reading {
+        cpu: status.cpu.clone(),
+        memory: status.memory.clone(),
+        disks: status.disks.clone(),
+        network: status.network.clone(),
+        temperatures: status.temperatures.clone(),
+        ..Reading::default()
+    };
+    series::points(&reading, &status.plugins)
+        .into_iter()
+        .collect()
+}
+
+/// The fixtures have one history for every state: its curve is moved to end at the state's figure.
+fn ending_at(mut series: Series, figure: f64) -> Series {
+    let Some(last) = series.mean.iter().rev().find_map(|value| *value) else {
+        return series;
+    };
+    let percent = matches!(series.id, SeriesId::CpuUsagePct | SeriesId::CoreUsagePct(_));
+    let ceiling = if percent { 100.0 } else { f64::MAX };
+    let columns = [&mut series.mean, &mut series.min, &mut series.max];
+    for value in columns.into_iter().flatten() {
+        // Written so that the last point is exactly the figure.
+        *value = value.map(|v| (figure - (last - v)).clamp(0.0, ceiling));
+    }
+    series
 }
 
 impl Source for Demo {
@@ -149,6 +186,56 @@ mod tests {
         assert!(answer.series[0].mean.iter().all(Option::is_none));
         assert!(first.capabilities().await.series.is_empty());
         assert_eq!(first.status().await.time.unix_s, 1000);
+    }
+
+    #[tokio::test]
+    async fn ends_each_curve_at_the_figure_of_its_state() {
+        for state in ["ok", "problem", "attention"] {
+            let demo = demo(state);
+            let status = demo.status().await;
+            let interface = &status.network.as_ref().unwrap()[0];
+            let figures = [
+                ("cpu.usage_pct", status.cpu.usage_pct),
+                ("cpu.temperature_c", status.cpu.temperature_c),
+                (
+                    "memory.used_bytes",
+                    status.memory.used_bytes.map(|b| b as f64),
+                ),
+                ("network.rx_bytes_per_s", interface.rx_bytes_per_s),
+                ("network.tx_bytes_per_s", interface.tx_bytes_per_s),
+            ];
+            for (id, figure) in figures {
+                for period in Period::ALL {
+                    check_end(&demo, id, period, figure).await;
+                }
+            }
+        }
+    }
+
+    /// The last point is the figure, and the curve stays possible.
+    async fn check_end(demo: &Demo, id: &str, period: Period, figure: Option<f64>) {
+        let query = HistoryQuery {
+            series: vec![id.parse().unwrap()],
+            span: Span::Period(period),
+        };
+        let series = demo.history(query).await.unwrap().series.remove(0);
+        let case = format!("{id} {}", period.name());
+        assert_eq!(series.mean.iter().rev().find_map(|v| *v), figure, "{case}");
+        let ceiling = if id.ends_with("_pct") {
+            100.0
+        } else {
+            f64::MAX
+        };
+        for i in 0..series.mean.len() {
+            if let (Some(min), Some(mean), Some(max)) =
+                (series.min[i], series.mean[i], series.max[i])
+            {
+                assert!(
+                    0.0 <= min && min <= mean && mean <= max && max <= ceiling,
+                    "{case} {i}"
+                );
+            }
+        }
     }
 
     #[tokio::test]

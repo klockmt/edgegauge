@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Tests scripts/check-page on throwaway repositories.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+passes="require('node:test').test('one', () => {});"
+fails="require('node:test').test('one', () => { throw new Error('no'); });"
+fails_module="import test from 'node:test'; test('one', () => { throw new Error('no'); });"
+
+# expect <pass|fail> <name> <file> <content>
+expect() {
+	local repo="$work/$2" got=pass
+	git init -q "$repo"
+	mkdir -p "$(dirname "$repo/$3")"
+	printf '%s\n' "$4" >"$repo/$3"
+	"$here/check-page" "$repo" >/dev/null 2>&1 || got=fail
+	[ "$got" = "$1" ] && return 0
+	echo "test-check-page: $2: $got, wanted $1" >&2
+	exit 1
+}
+
+expect pass no_tests web/page.js 'const a = 1;'
+expect pass nothing_at_all README.md 'no scripts'
+expect fail broken_script web/page.js 'const = ;'
+expect pass passing_test web/tests/format.test.js "$passes"
+expect fail failing_test web/tests/format.js "$fails"
+expect fail failing_beside_web web-tests/format.mjs "$fails_module"
+expect pass mockups_are_not_tests docs/mockups/page.js "$fails"
