@@ -131,6 +131,16 @@ struct Total {
 }
 
 impl Total {
+    fn empty(reads: Reads, day_start: i64) -> Total {
+        Total {
+            reads,
+            day_start,
+            latest: i64::MIN,
+            whole: true,
+            integral: Integral::default(),
+        }
+    }
+
     /// Reads `day`, which is `[local midnight, now]` with the end excluded.
     async fn load(history: &impl Recorded, reads: Reads, day: (i64, i64)) -> io::Result<Total> {
         let (start, end) = day;
@@ -140,13 +150,7 @@ impl Total {
             Some(id) => history.raw(id, start, end).await?.into_iter().collect(),
             None => HashMap::new(),
         };
-        let mut total = Total {
-            reads,
-            day_start: start,
-            latest: i64::MIN,
-            whole: true,
-            integral: Integral::default(),
-        };
+        let mut total = Total::empty(reads, start);
         for (time, value) in values {
             total.latest = total.latest.max(time);
             if time < end {
