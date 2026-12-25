@@ -21,8 +21,16 @@ const HWMON: &str = "sys/class/hwmon";
 /// Zones and hwmon give millidegrees.
 const MILLI: f64 = 1000.0;
 
-/// NVMe, SATA and UFS drives, and the sensors of memory modules on the I2C bus.
-const SLOW_CHIPS: [&str; 5] = ["nvme", "drivetemp", "ufs", "spd5118", "jc42"];
+/// NVMe, SATA and UFS drives, the sensors of memory modules on the I2C bus, and Qualcomm's Wi-Fi,
+/// whose firmware may take up to 5 s to answer.
+const SLOW_CHIPS: [&str; 6] = [
+    "nvme",
+    "drivetemp",
+    "ufs",
+    "spd5118",
+    "jc42",
+    "ath10k_hwmon",
+];
 /// Just under the sample interval, so that a tick a few ms early does not repeat a sample.
 const SLOW_EVERY: Duration = Duration::from_secs(9);
 

@@ -127,19 +127,21 @@ fn asks_a_slow_sensor_again_only_after_nine_seconds() {
     let tree = Tree::new();
     let at = |temp: &str| {
         chip(&tree, 0, "nvme", &[(1, temp)]);
-        chip(&tree, 1, "k10temp", &[(1, temp)]);
+        chip(&tree, 1, "ath10k_hwmon", &[(1, temp)]);
+        chip(&tree, 2, "k10temp", &[(1, temp)]);
     };
     let (mut reader, start) = (TemperatureReader::default(), Instant::now());
     let mut after = |seconds| {
         let now = start + Duration::from_secs(seconds);
         let sensors = reader.read(tree.root(), now).expect("sensors");
-        (sensors[0].temperature_c, sensors[1].temperature_c)
+        let read = sensors.iter().map(|s| s.temperature_c);
+        read.collect::<Vec<_>>()
     };
     at("40000");
-    assert_eq!(after(0), (Some(40.0), Some(40.0)));
+    assert_eq!(after(0), [Some(40.0); 3]);
     at("41000");
-    assert_eq!(after(8), (Some(40.0), Some(41.0)));
-    assert_eq!(after(9), (Some(41.0), Some(41.0)));
+    assert_eq!(after(8), [Some(40.0), Some(40.0), Some(41.0)]);
+    assert_eq!(after(9), [Some(41.0); 3]);
 }
 
 #[test]
