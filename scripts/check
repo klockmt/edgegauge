@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# The one check of this repository: run it before every commit and push.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# node --check reads one script at a time.
+check_page_scripts() {
+	[ -d web ] || return 0
+	find web -name '*.js' -print0 | xargs -0 -r -n1 node --check
+}
+
+cargo fmt --all --check
+cargo clippy --all-targets --locked --quiet -- -D warnings
+cargo test --locked --quiet
+check_page_scripts
+scripts/test-check-private
+scripts/check-private .
+echo 'check: ok'

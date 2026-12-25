@@ -1,0 +1,20 @@
+[package]
+name = "edgegauge"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+description = "Read-only monitoring agent for edge servers"
+publish = false
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+# A panic in the sampling loop must restart the whole agent, not leave a server with no samples.
+panic = "abort"
+strip = true

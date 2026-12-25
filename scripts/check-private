@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Refuses tracked files that hold a home path, a private key or an e-mail address.
+# Usage: scripts/check-private [repository]
+set -euo pipefail
+repo=${1:-.}
+
+home_path='/(home|Users)/[A-Za-z_][A-Za-z0-9._-]*'
+private_key='-----BEGIN [A-Z ]*PRIVATE KEY-----'
+mail_address='[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
+# A systemd instance such as getty@tty1.service looks like an address.
+systemd_unit='\.(service|socket|timer|target|mount)$'
+
+# Prints file:line of every match, never the value itself.
+matches() {
+	git -C "$repo" grep -nIoE -e "$1" -- . | grep -vE "${2:-^\$}" | cut -d: -f1,2 | sort -u || true
+}
+
+report() {
+	local found
+	found=$(matches "$2" "${3:-}")
+	[ -z "$found" ] && return 0
+	printf 'check-private: %s in:\n%s\n' "$1" "$found" >&2
+	return 1
+}
+
+git -C "$repo" rev-parse --git-dir >/dev/null
+status=0
+report 'a home path' "$home_path" || status=1
+report 'a private key' "$private_key" || status=1
+report 'an e-mail address' "$mail_address" "$systemd_unit" || status=1
+exit "$status"
