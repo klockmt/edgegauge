@@ -224,8 +224,10 @@ The directories above the configured one are not checked: keep them writable by 
 - No arguments, no standard input (`/dev/null`), working directory `/`.
 - The environment holds only `PATH=/usr/sbin:/usr/bin:/sbin:/bin` and `LC_ALL=C.UTF-8` (a shell
   adds a few of its own). No `HOME`, no `USER`.
-- In a process group of its own. When the plugin ends, everything still in that group is killed:
-  a plugin cannot leave a background process behind.
+- In a process group of its own. When the plugin ends, everything still in that group is killed.
+  A process that has left the group (`setsid`, a daemon) is out of that kill's reach: the agent
+  ends it once the sample's runs are over, and logs `plugin_left_process` with the program's
+  name. It cannot tell which plugin it came from.
 - All plugins run at the same time.
 
 | Limit | Value | Past it |
@@ -235,8 +237,8 @@ The directories above the configured one are not checked: keep them writable by 
 | Standard error | first 4096 bytes kept | the rest is thrown away |
 | Exit status | 0 | `exit_status`, whatever was printed |
 
-Do not use `setsid` or daemonise: a process that leaves the group cannot be killed by the agent,
-and while it holds the output open the run counts as a `timeout`. A plugin that cannot be killed
+Do not use `setsid` or daemonise: what does is killed all the same, and while it holds the output
+open the run counts as a `timeout`. A plugin that cannot be killed
 (stuck in the kernel, reading a dead device) is not started again until it has ended.
 
 Standard error goes to the agent's log only when a run fails, cut to one short line. It never
@@ -355,7 +357,7 @@ The plugin stays in the answer, with no items and the reason in `failure`:
 The log has one line when a plugin's trouble starts, not one per sample (`plugin_failed`,
 `plugin_refused` or `plugin_duplicate`), and one when that plugin works again
 (`plugin_recovered`). A plugin or a refused directory that is removed or set right simply stops
-being mentioned.
+being mentioned. `plugin_left_process` also has one line when it starts, and names no plugin.
 
 ```sh
 journalctl -u edgegauge | grep plugin_

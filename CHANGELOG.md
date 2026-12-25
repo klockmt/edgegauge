@@ -69,3 +69,4 @@ All notable changes to this project are written here, in the form of
   virtual machine, without root.
 - A plugin report holds at most 128 items and 16 sums, and no text over 200 characters.
 - A plugin that keeps naming new figures is reported as failed: 256 ids per plugin and 2048 for all, while the agent runs.
+- What a plugin leaves outside its process group (`setsid`) is ended after the sample and logged.

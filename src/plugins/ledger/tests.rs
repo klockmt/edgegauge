@@ -148,6 +148,32 @@ fn fails_the_plugin_that_keeps_naming_new_figures_and_no_other() {
 }
 
 #[test]
+fn says_once_that_processes_were_left_behind() {
+    let mut ledger = Ledger::default();
+    assert_eq!(ledger.note_strays(&[]), None);
+    let line = ledger.note_strays(&["sleep".to_owned(), "a\nb".to_owned()]);
+    let line = line.unwrap();
+    assert_eq!(line.event, LEFT);
+    assert!(
+        line.detail.ends_with("process group: sleep, a b"),
+        "{line:?}"
+    );
+    assert_eq!(ledger.note_strays(&["sleep".to_owned()]), None);
+    assert_eq!(ledger.note_strays(&[]), None);
+    assert!(ledger.note_strays(&["sleep".to_owned()]).is_some());
+}
+
+#[tokio::test]
+async fn knows_which_processes_are_stuck() {
+    let mut ledger = Ledger::default();
+    let mut sleep = tokio::process::Command::new("sleep");
+    let child = sleep.arg("60").kill_on_drop(true).spawn().unwrap();
+    let pid = child.id().unwrap();
+    ledger.hold(Path::new("/p/a"), Some(child));
+    assert_eq!(ledger.stuck(), BTreeSet::from([pid]));
+}
+
+#[test]
 fn makes_an_id_of_any_file_name() {
     let long = "a".repeat(80);
     for (name, id) in [
