@@ -24,17 +24,6 @@ run() {
 	fi
 }
 
-# A static x86_64 musl binary, built by Alpine's Rust: this machine has no such target.
-build_binary() {
-	run podman build -q -t localhost/edgegauge-test-build -f tests/service/Containerfile.build tests/service
-	run mkdir -p "$work"
-	run podman run --rm --name edgegauge-test-build -v "$PWD":/src:ro -v "$PWD/$work":/out \
-		-v edgegauge-test-cargo:/root/.cargo -w /src -e CARGO_TARGET_DIR=/out/target \
-		-e RUSTFLAGS='-C target-feature=+crt-static' localhost/edgegauge-test-build \
-		sh -c 'cargo build --release --locked --quiet --target "$(rustc -vV | sed -n "s/^host: //p")" &&
-			cp /out/target/*/release/edgegauge /out/'
-}
-
 # The files where the phone's package puts them, and the test's own.
 stage_root() {
 	local root=$work/root
@@ -283,7 +272,7 @@ scenario() {
 main() {
 	local bases=("$@")
 	[ ${#bases[@]} -gt 0 ] || bases=(alpine oracle)
-	build_binary
+	scripts/build-test-binary
 	stage_root
 	for base in "${bases[@]}"; do
 		build_image "$base"
@@ -293,6 +282,7 @@ main() {
 			scenario "$base"
 		fi
 	done
+	[ "${DRY_RUN:-}" != 1 ] || return 0
 	echo "test-service: $failures failure(s)"
 	[ "$failures" = 0 ]
 }

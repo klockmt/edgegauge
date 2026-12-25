@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Builds target/service/edgegauge, a static x86_64 musl binary for the test containers and VM,
+# with Alpine's own Rust: this machine needs no such target.
+# Usage: scripts/build-test-binary    DRY_RUN=1 prints what would be run
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+run() {
+	if [ "${DRY_RUN:-}" = 1 ]; then
+		echo "+ $*"
+	else
+		"$@"
+	fi
+}
+
+run podman build -q -t localhost/edgegauge-test-build -f tests/service/Containerfile.build tests/service
+run mkdir -p target/service
+run podman run --rm --name edgegauge-test-build -v "$PWD":/src:ro -v "$PWD/target/service":/out \
+	-v edgegauge-test-cargo:/root/.cargo -w /src -e CARGO_TARGET_DIR=/out/target \
+	-e RUSTFLAGS='-C target-feature=+crt-static' localhost/edgegauge-test-build \
+	sh -c 'cargo build --release --locked --quiet --target "$(rustc -vV | sed -n "s/^host: //p")" &&
+		cp /out/target/*/release/edgegauge /out/'

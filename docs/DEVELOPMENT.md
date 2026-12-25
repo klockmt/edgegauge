@@ -43,7 +43,10 @@ its address, run it for real (rootless `podman`, about 15 minutes):
 
 ```sh
 scripts/test-service           # alpine (musl, like the phone) and oracle (like the VM)
+scripts/test-service-vm        # KVM, 1 GB image: the address filter, SELinux, the clock, a reboot
 ```
+
+The second one installs by the commands of [`INSTALL.md`](INSTALL.md), so it tries that page too.
 
 In the demo, a `period` query answers the fixture of that period moved to end now; a `from`/`to`
 query, and the states `first-run` and `nulls`, answer gaps. There is one set of history fixtures:

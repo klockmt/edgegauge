@@ -63,3 +63,5 @@ All notable changes to this project are written here, in the form of
 - `scripts/build-release`: the static ARM64 release binary, the same bytes from any checkout and
   with no path of the build machine in it.
 - How to install, check, update, go back and remove, in `docs/INSTALL.md`.
+- `scripts/test-service` and `scripts/test-service-vm` run the service in containers and in a
+  virtual machine, without root.
