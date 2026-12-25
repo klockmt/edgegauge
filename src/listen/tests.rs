@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::time::{Instant, sleep};
 
 use super::*;
@@ -49,10 +49,22 @@ fn service() -> Service<FakeSource> {
     }
 }
 
-/// A port that was free a moment ago.
-fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
+/// A port for one test alone while this lives: bound on `127.0.0.1` and not listening, so that the
+/// servers under test take it on other addresses. A port let go at once could be given to another
+/// test too, or become the source of a connection to itself; both made these tests fail.
+struct Reserved {
+    port: u16,
+    _held: TcpSocket,
+}
+
+fn reserve() -> Reserved {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    Reserved {
+        port,
+        _held: socket,
+    }
 }
 
 /// The status line of `GET /healthz`, `None` when nothing listens there.
@@ -87,7 +99,8 @@ fn following(tailnet: &FakeTailnet, port: u16) -> Open {
 
 #[tokio::test]
 async fn listens_when_an_address_appears_and_stops_when_it_leaves() {
-    let (tailnet, port) = (FakeTailnet::default(), free_port());
+    let (tailnet, reserved) = (FakeTailnet::default(), reserve());
+    let port = reserved.port;
     let _following = following(&tailnet, port);
     sleep(Duration::from_millis(30)).await;
     assert_eq!(get("127.0.0.2", port, "moto").await, None);
@@ -105,7 +118,8 @@ async fn listens_when_an_address_appears_and_stops_when_it_leaves() {
 
 #[tokio::test]
 async fn answers_each_address_for_its_own_names() {
-    let (tailnet, port) = (FakeTailnet::default(), free_port());
+    let (tailnet, reserved) = (FakeTailnet::default(), reserve());
+    let port = reserved.port;
     tailnet.set(&["127.0.0.2", "127.0.0.3"]);
     let _following = following(&tailnet, port);
     until("127.0.0.2", port, OK).await;
@@ -119,7 +133,8 @@ async fn answers_each_address_for_its_own_names() {
 
 #[tokio::test]
 async fn passes_over_an_address_that_is_already_gone() {
-    let (tailnet, port) = (FakeTailnet::default(), free_port());
+    let (tailnet, reserved) = (FakeTailnet::default(), reserve());
+    let port = reserved.port;
     // TEST-NET-1: on no interface.
     tailnet.set(&["192.0.2.1", "127.0.0.2"]);
     let _following = following(&tailnet, port);
@@ -165,8 +180,9 @@ fn remembers_what_it_has_said() {
 
 #[tokio::test]
 async fn keeps_looking_while_another_program_holds_the_port() {
-    let taken = std::net::TcpListener::bind("127.0.0.2:0").unwrap();
-    let port = taken.local_addr().unwrap().port();
+    let reserved = reserve();
+    let port = reserved.port;
+    let taken = std::net::TcpListener::bind(("127.0.0.2", port)).unwrap();
     let tailnet = FakeTailnet::default();
     tailnet.set(&["127.0.0.2", "127.0.0.3"]);
     let _following = following(&tailnet, port);
