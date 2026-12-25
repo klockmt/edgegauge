@@ -106,6 +106,8 @@ All notable changes to this project are written here, in the form of
 - An adapter named after its MAC address (`enx001122334455`) is shown as `enx`, in the interfaces
   and in a temperature sensor named after it, so that no MAC address reaches the API or the page.
   The network's history is not affected: its series carry no interface name.
+- A filesystem that a user mounted with FUSE is not listed or measured: its program could name any
+  device as its source, and stop the agent by never answering about its size.
 
 ### Fixed
 
