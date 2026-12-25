@@ -1,5 +1,7 @@
 // Figures as text. One rule of decimals per quantity, so that the same figure always reads the same.
 
+import { createRates } from './rates.js';
+
 const BINARY = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
 const SIZE_DIGITS = [0, 0, 0, 1, 1, 1];
 
@@ -34,13 +36,14 @@ function durationOf(n, t, seconds) {
 }
 
 /** Each unit of the API: a unit a newer agent sends is shown with its own name. */
-function unitTable(n, words) {
+function unitTable(n, words, rate) {
 	const percentage = new Intl.NumberFormat(words.language, { style: 'percent', maximumFractionDigits: 0 });
 	return {
 		count: (v) => n(v, Number.isInteger(v) ? 0 : 1),
 		pct: (v) => percentage.format(v / 100),
 		bytes: (v) => sizeOf(n, v),
-		bytes_per_s: (v) => `${n(v / 1e6, 1)} MB/s`,
+		// A plugin's speed has no name to remember a unit by.
+		bytes_per_s: (v) => rate(v, 'B/s'),
 		s: (v) => durationOf(n, words.t, v),
 		ms: (v) => `${n(v, 0)} ms`,
 		c: (v) => `${n(v, 0)} °C`,
@@ -53,27 +56,21 @@ function unitTable(n, words) {
 }
 
 /**
- * Formats in the words' language; anything that is not a number reads "no data".
- * @example createFormat(words).percent(null) // 'no data'
+ * Formats in the words' language; anything that is not a number reads "no data". `byteRate` and
+ * `bitRate` take the figure's name as well, to keep its unit.
+ * @example createFormat(words).bitRate(500, 'rx eth0') // '4.0 kbit/s'
  */
 export function createFormat(words) {
 	const n = numbers(words.language);
-	const units = unitTable(n, words);
-	const or = (format) => (value) => (isNumber(value) ? format(value) : words.t('noData'));
-	const value = (figure, unit) => {
-		if (Object.hasOwn(units, unit)) return or(units[unit])(figure);
-		return or((v) => (unit ? `${n(v, 2)} ${unit}` : n(v, 2)))(figure);
-	};
-	return {
-		value,
-		percent: or(units.pct),
-		size: or(units.bytes),
-		duration: or(units.s),
-		load: or((v) => n(v, 2)),
-		share: or((v) => `${n(v, 1)}%`),
-		temperature: or(units.c),
-		frequency: or(units.mhz),
-		byteRate: or(units.bytes_per_s),
-		bitRate: or((v) => `${n((v * 8) / 1e6, 1)} Mbit/s`),
-	};
+	const rate = createRates(n);
+	const units = unitTable(n, words, rate);
+	const or = (format) => (value, figure) => (isNumber(value) ? format(value, figure) : words.t('noData'));
+	const other = (unit) => or((v) => (unit ? `${n(v, 2)} ${unit}` : n(v, 2)));
+	// A plugin's value: what the API's unit names, or a unit a newer agent sends.
+	const value = (figure, unit) => (Object.hasOwn(units, unit) ? or(units[unit]) : other(unit))(figure);
+	const named = { percent: 'pct', size: 'bytes', duration: 's', temperature: 'c', frequency: 'mhz' };
+	const byName = Object.fromEntries(Object.entries(named).map(([name, unit]) => [name, or(units[unit])]));
+	const byteRate = or((v, figure) => rate(v, 'B/s', figure));
+	const bitRate = or((v, figure) => rate(v * 8, 'bit/s', figure));
+	return { ...byName, value, byteRate, bitRate, load: or((v) => n(v, 2)), share: or((v) => `${n(v, 1)}%`) };
 }

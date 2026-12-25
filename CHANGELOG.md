@@ -40,3 +40,4 @@ All notable changes to this project are written here, in the form of
 - What is wrong with the machine: full disks, low memory, failed services and what plugins report,
   worst first. A problem is kept for 30 s, so a value around its limit does not flicker.
 - The page: whether all is well as a sentence, the problems, CPU, memory, network, disk and temperature with charts of the history, and details on demand. English and Portuguese, dark or light, made for a phone.
+- Speeds on the page take the unit that fits them, from kbit/s and kB/s, and keep it until they change by size.
