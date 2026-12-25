@@ -13,7 +13,8 @@ plugins are not yet. To build and run it see [`docs/DEVELOPMENT.md`](docs/DEVELO
   other distros are listed as supported only once tested.
 - **Web page**: embedded in the agent, so agent and page always ship as one version.
 - **Plugins**: device-specific figures (a phone's battery and charge limit, an A/B boot slot, a watchdog) come from
-  plugins kept in the device's own project, in any language, through one versioned JSON format.
+  plugins kept in the device's own project, in any language, through one versioned JSON format. To write one, see
+  [`docs/PLUGINS.md`](docs/PLUGINS.md).
 - **Hub** (v0.3): pulls every agent's API, keeps the long history, serves one page for all devices and sends alerts. Its
   history limit is the only setting that can be changed from a page.
 
