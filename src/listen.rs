@@ -92,18 +92,27 @@ async fn follow<S: Source>(
     let mut had_one = true;
     loop {
         ticks.tick().await;
-        match addresses.current() {
-            Ok(wanted) => {
-                close_gone(&mut open, &wanted);
-                if wanted.is_empty() && had_one {
-                    log::info("waiting_for_tailnet", &"no tailnet address yet");
-                }
-                had_one = !wanted.is_empty();
-                open_new(&mut open, &wanted, port, &service).await?;
-            }
-            Err(error) => log::error("addresses_unread", &error),
-        }
+        let Some(wanted) = read(addresses) else {
+            continue;
+        };
+        close_gone(&mut open, &wanted);
+        say_waiting(&wanted, &mut had_one);
+        open_new(&mut open, &wanted, port, &service).await?;
     }
+}
+
+/// `None` when they cannot be read: what is open stays open until they can.
+fn read(addresses: &mut dyn Addresses) -> Option<BTreeSet<IpAddr>> {
+    let read = addresses.current();
+    read.inspect_err(|e| log::error("addresses_unread", e)).ok()
+}
+
+/// Logged when the last address is gone, not at every look.
+fn say_waiting(wanted: &BTreeSet<IpAddr>, had_one: &mut bool) {
+    if wanted.is_empty() && *had_one {
+        log::info("waiting_for_tailnet", &"no tailnet address yet");
+    }
+    *had_one = !wanted.is_empty();
 }
 
 fn close_gone(open: &mut BTreeMap<IpAddr, Open>, wanted: &BTreeSet<IpAddr>) {

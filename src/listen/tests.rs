@@ -126,6 +126,34 @@ async fn passes_over_an_address_that_is_already_gone() {
     until("127.0.0.2", port, OK).await;
 }
 
+/// A tailnet that cannot be asked.
+struct BrokenTailnet;
+
+impl Addresses for BrokenTailnet {
+    fn current(&mut self) -> io::Result<BTreeSet<IpAddr>> {
+        Err(io::Error::other("no netlink"))
+    }
+}
+
+#[test]
+fn keeps_what_is_open_when_the_addresses_cannot_be_read() {
+    assert_eq!(read(&mut BrokenTailnet), None);
+    assert_eq!(read(&mut FakeTailnet::default()), Some(BTreeSet::new()));
+}
+
+#[test]
+fn remembers_that_it_has_said_it_waits() {
+    let (none, one) = (
+        BTreeSet::new(),
+        BTreeSet::from(["127.0.0.2".parse().unwrap()]),
+    );
+    let mut had_one = true;
+    say_waiting(&none, &mut had_one);
+    assert!(!had_one, "said, and not again until there is an address");
+    say_waiting(&one, &mut had_one);
+    assert!(had_one);
+}
+
 #[tokio::test]
 async fn gives_up_on_a_port_in_use() {
     let taken = std::net::TcpListener::bind("127.0.0.2:0").unwrap();
