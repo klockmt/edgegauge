@@ -148,7 +148,9 @@ For v0.2:
 
 - How to read containers. A rootless Podman's containers belong to one user, and the agent's `DynamicUser` cannot see
   them. Access to that user's Podman socket would also give control over the containers. Candidate: a small unit run by
-  that user writes the states to `metrics.d`, which today only privileged units can write to.
+  that user writes the states to `metrics.d`, which today only privileged units can write to. The agent also refuses a
+  file there that neither root nor its own user owns, so it would refuse what the Podman user writes: this idea needs
+  either a trusted user named in the configuration, or another way.
 - What "done" means for v0.2, and later for v0.3.
 
 For v0.3:
