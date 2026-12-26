@@ -140,3 +140,29 @@ fn refuses_a_machine_that_is_no_name_or_no_address() {
     assert!(error("[hub.machines]\nphone = \"moto\"").contains("an address such as"));
     assert!(error("[hub]\nmachine = 1").contains("[hub] takes machines"));
 }
+
+#[test]
+fn reads_the_machines_that_the_device_command_wrote() {
+    let dir = TempDir::new("config");
+    let config = dir.write("config.toml", "[hub.machines]\nphone = \"100.64.0.7\"");
+    assert_eq!(Config::load(&config).unwrap().machines.len(), 1);
+    dir.write(
+        "hub.toml",
+        "[machines]\nphone = { address = \"100.64.0.9\", limit_bytes = 2000000 }",
+    );
+    let machines = Config::load(&config).unwrap().machines;
+    assert_eq!((machines.len(), machines[0].limit_bytes), (1, 2_000_000));
+    assert_eq!(machines[0].address.to_string(), "100.64.0.9:8470");
+    dir.write("hub.toml", "");
+    assert_eq!(Config::load(&config).unwrap().machines.len(), 1);
+    dir.write("hub.toml", "[machine]");
+    assert!(Config::load(&config).is_err());
+}
+
+#[test]
+fn refuses_a_machine_with_a_limit_out_of_range_or_a_key_too_many() {
+    for rest in ["limit_bytes = 1", "limit_bytes = 1000000001", "cache = 1"] {
+        let text = format!("[hub.machines]\na = {{ address = \"100.64.0.7\", {rest} }}");
+        assert!(error(&text).contains("limit_bytes"), "{rest}");
+    }
+}

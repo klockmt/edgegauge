@@ -2,12 +2,14 @@
 //! `config/edgegauge.example.toml` shows all of them.
 
 use std::fmt;
-use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
 use crate::api::MachineKind;
+pub use hub::HubMachine;
+
+mod hub;
 
 /// The history's default size and its largest: 1 GB.
 pub const MAX_HISTORY_BYTES: u64 = 1_000_000_000;
@@ -25,13 +27,6 @@ pub struct Config {
     pub plugins: PluginSettings,
     /// The machines a hub follows; none for an agent that is no hub.
     pub machines: Vec<HubMachine>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HubMachine {
-    /// Its name in the list, in the API and of its directory.
-    pub id: String,
-    pub address: SocketAddr,
 }
 
 /// Overrides what is read from the machine.
@@ -294,37 +289,16 @@ fn plugins(root: &mut Table, out: &mut PluginSettings) -> Result<(), ConfigError
     section.finish("exec_dirs, metrics_dirs")
 }
 
-/// A directory gets this name: no dot and no slash can be in it.
-fn is_machine_id(id: &str) -> bool {
-    let known = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
-    (1..=64).contains(&id.len()) && id.bytes().all(known)
+fn table(toml: &str) -> Result<Table, ConfigError> {
+    let syntax = |e: toml::de::Error| ConfigError::Syntax(e.to_string());
+    toml.parse().map_err(syntax)
 }
 
-/// An address, not a name: a machine of the tailnet keeps its own, and no DNS is asked.
-fn address(value: &Value, port: u16) -> Option<SocketAddr> {
-    let text = value.as_str()?;
-    let with_port = text.parse::<IpAddr>().map(|ip| SocketAddr::new(ip, port));
-    with_port.or_else(|_| text.parse()).ok()
-}
-
-fn hub_machine(id: String, value: &Value, port: u16) -> Result<HubMachine, ConfigError> {
-    let wrong = |expected: &str| invalid(format!("hub.machines.{id}"), value, expected);
-    if !is_machine_id(&id) {
-        return Err(wrong("a name of at most 64 letters, digits, - and _"));
+fn nothing_left(root: &Table) -> Result<(), ConfigError> {
+    match root.iter().next() {
+        None => Ok(()),
+        Some((key, value)) => Err(invalid(key.clone(), value, "no such section or key")),
     }
-    let address = address(value, port).ok_or_else(|| wrong("an address such as \"100.64.0.7\""))?;
-    Ok(HubMachine { id, address })
-}
-
-fn hub(root: &mut Table, port: u16, out: &mut Vec<HubMachine>) -> Result<(), ConfigError> {
-    let mut section = Section::take(root, "hub")?;
-    let mut machines = Table::new();
-    let table = |v: &Value| v.as_table().cloned();
-    section.read("machines", &mut machines, "a table", table)?;
-    for (id, value) in machines {
-        out.push(hub_machine(id, &value, port)?);
-    }
-    section.finish("machines")
 }
 
 impl Config {
@@ -336,9 +310,7 @@ impl Config {
     /// assert_eq!((config.port, config.thresholds.disk_used_problem_pct), (9000, 95));
     /// ```
     pub fn parse(toml: &str) -> Result<Config, ConfigError> {
-        let mut root: Table = toml
-            .parse()
-            .map_err(|e: toml::de::Error| ConfigError::Syntax(e.to_string()))?;
+        let mut root = table(toml)?;
         let mut config = Config::default();
         machine(&mut root, &mut config.machine)?;
         thresholds(&mut root, &mut config.thresholds)?;
@@ -346,19 +318,32 @@ impl Config {
         history(&mut root, &mut config.history)?;
         server(&mut root, &mut config.port)?;
         plugins(&mut root, &mut config.plugins)?;
-        hub(&mut root, config.port, &mut config.machines)?;
-        match root.iter().next() {
-            None => Ok(config),
-            Some((key, value)) => Err(invalid(key.clone(), value, "no such section or key")),
-        }
+        hub::section(&mut root, config.port, &mut config.machines)?;
+        nothing_left(&root)?;
+        Ok(config)
     }
 
     pub fn load(path: &Path) -> Result<Config, ConfigError> {
-        let text = std::fs::read_to_string(path).map_err(|e| ConfigError::File {
+        let read = |path: &Path| std::fs::read_to_string(path);
+        let failed = |path: &Path, e: std::io::Error| ConfigError::File {
             path: path.to_owned(),
             cause: e.to_string(),
-        })?;
-        Config::parse(&text)
+        };
+        let mut config = Config::parse(&read(path).map_err(|e| failed(path, e))?)?;
+        let machines = path.with_file_name(hub::FILE);
+        match read(&machines) {
+            Ok(text) => config.follow(&text)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(failed(&machines, e)),
+        }
+        Ok(config)
+    }
+
+    /// Adds the machines of the file that `edgegauge device` writes.
+    fn follow(&mut self, toml: &str) -> Result<(), ConfigError> {
+        let mut root = table(toml)?;
+        hub::machines(&mut root, "machines", self.port, &mut self.machines)?;
+        nothing_left(&root)
     }
 }
 
