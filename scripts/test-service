@@ -26,6 +26,28 @@ run() {
 	fi
 }
 
+# bundle <directory> <binary> <seconds>: one for packaging/edgegauge-update, signed with a key of the test.
+bundle() {
+	local out=$work/root/usr/share/edgegauge-test/$1 files=$work/bundle
+	run rm -rf "$files"
+	run install -Dm755 "$2" "$files/edgegauge-$(uname -m)"
+	run cp packaging/edgegauge.service packaging/edgegauge-update "$files"
+	run mkdir -p "$out"
+	[ "${DRY_RUN:-}" = 1 ] || printf 'published=%s\nchannel=beta\ncommit=%s\n' "$3" "$1" >"$files/release"
+	run tar -C "$files" -cf "$out/bundle.tar" .
+	run ssh-keygen -q -Y sign -f "$work/key" -n edgegauge-update "$out/bundle.tar"
+}
+
+stage_updates() {
+	local to=$work/root/usr/share/edgegauge-test
+	run rm -f "$work/key" "$work/key.pub"
+	run ssh-keygen -q -t ed25519 -N '' -C '' -f "$work/key"
+	run install -Dm755 packaging/edgegauge-update "$to/edgegauge-update"
+	bundle good "$work/edgegauge" 100
+	bundle bad tests/service/silent-agent 200
+	[ "${DRY_RUN:-}" = 1 ] || echo "edgegauge-update $(cat "$work/key.pub")" >"$to/signers"
+}
+
 # The files where the phone's package puts them, and the test's own.
 stage_root() {
 	local root=$work/root
@@ -240,6 +262,22 @@ crash() {
 		"test \$(systemctl show -p NRestarts --value edgegauge) = 2 && curl -sf http://$tailnet4:8470/healthz"
 }
 
+# /usr is read-only, as in an image; only the units' directory is made writable, as on the phone.
+updates() {
+	local shipped=/usr/share/edgegauge-test at=/var/lib/edgegauge-update
+	local running="readlink /proc/\$(systemctl show -p MainPID --value edgegauge)/exe"
+	x "mkdir -p /run/units && cp -a /etc/systemd/system/. /run/units && mount --bind /run/units /etc/systemd/system &&
+		install -d $at && install -m 755 $shipped/edgegauge-update $at/ && install -m 644 $shipped/signers $at/"
+	check 'a signed version is installed over a read-only /usr' "$at/edgegauge-update install $shipped/good"
+	equals 'and runs from /var' "$running" $at/bin/edgegauge
+	check 'one that does not answer is refused' "! $at/edgegauge-update install $shipped/bad"
+	equals 'and the one from before is back' "$running" $at/bin/edgegauge
+	x "rm $at/bin/edgegauge && systemctl restart edgegauge"
+	eventually 20 'without the file, the one of the image runs' "[ \$($running) = /usr/bin/edgegauge ]"
+	check 'back works too' "$at/edgegauge-update back && [ ! -e /etc/systemd/system/edgegauge.service ]"
+	x "umount /etc/systemd/system && rm -r $at && systemctl daemon-reload && systemctl restart edgegauge"
+}
+
 history_bytes() {
 	x 'cat /var/lib/private/edgegauge/*.egh 2>/dev/null | wc -c' | tr -d ' '
 }
@@ -287,6 +325,7 @@ scenario() {
 	restart_and_stop
 	writer_while_stopped
 	crash
+	updates
 	unsynchronised_clock
 	x 'journalctl -u edgegauge -u init.scope | grep -iE "not support|BPF|firewall|ignoring|failed to" | cut -c1-200 | sort -u | head' || true
 	x 'systemd-analyze security edgegauge | tail -1' || true
@@ -300,6 +339,7 @@ main() {
 	[ ${#bases[@]} -gt 0 ] || bases=(alpine oracle)
 	scripts/build-test-binary
 	stage_root
+	stage_updates
 	for base in "${bases[@]}"; do
 		build_image "$base"
 		if [ "${DRY_RUN:-}" = 1 ]; then

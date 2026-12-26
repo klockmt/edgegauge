@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Builds what is on GitHub's beta or main, signs it here and puts it on your devices, one by one.
+# Usage: scripts/publish-update beta|main [device...]   DRY_RUN=1 builds nothing and changes nothing
+#        without a device: all of ~/.config/edgegauge-update/devices. See docs/UPDATE.md.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+name=edgegauge-update
+home=${XDG_CONFIG_HOME:-$HOME/.config}/$name
+work=${XDG_CACHE_HOME:-$HOME/.cache}/$name
+key=$home/key
+installed=${EDGEGAUGE_ROOT:-}/var/lib/$name/$name # another root directory, for the tests
+
+say() { echo "publish-update: $1"; }
+die() {
+	say "$1" >&2
+	exit 1
+}
+
+run() {
+	if [ "${DRY_RUN:-}" = 1 ]; then
+		echo "+ $*"
+	else
+		"$@"
+	fi
+}
+
+# Whoever reads an open key could have every device run anything.
+need_key() {
+	[ -f "$key" ] || die "$key is missing: see docs/UPDATE.md"
+	! ssh-keygen -y -P '' -f "$key" >/dev/null 2>&1 ||
+		die "$key has no passphrase: give it one with ssh-keygen -p -f $key"
+}
+
+fetch() {
+	git fetch --quiet origin "+refs/heads/$channel:refs/remotes/origin/$channel" ||
+		die "origin has no branch $channel, or does not answer"
+	commit=$(git rev-parse "refs/remotes/origin/$channel")
+	say "$channel is at $(git log -1 --format='%h, %cs: %s' "$commit")"
+}
+
+# Building runs the branch's code here and the signature has it run on every device: you say yes
+# first. A commit's words must not write over the list, so control characters are left out.
+approve() {
+	local last answer=
+	last=$(sed -n 's/^commit=//p' "$work/bundle/release" 2>/dev/null || true)
+	if [ -z "$last" ] || ! git cat-file -e "$last^{commit}" 2>/dev/null; then
+		say 'nothing to compare with: this is the first one published from here'
+	else
+		git merge-base --is-ancestor "$last" "$commit" ||
+			say "CAREFUL: this is not a continuation of the last one published, $last"
+		say 'new since the last one published:'
+		git --no-pager log --format='  %h %an: %s' "$last..$commit" | tr -d '\000-\010\013-\037\177'
+	fi
+	[ "${DRY_RUN:-}" != 1 ] || return 0
+	read -r -p 'publish-update: build, sign and install it? [y/N] ' answer || true
+	[ "$answer" = y ] || die 'nothing was done'
+}
+
+# From a clean copy of the commit, not from this checkout with what is being worked on.
+build() {
+	local source=$work/source arch
+	run rm -rf "$source" "$work/bundle.new"
+	run mkdir -p "$source" "$work/bundle.new"
+	if [ "${DRY_RUN:-}" = 1 ]; then
+		echo "+ scripts/build-release aarch64 and x86_64, of $commit"
+		return
+	fi
+	git archive "$commit" | tar -x -C "$source"
+	for arch in aarch64 x86_64; do
+		say "building for $arch"
+		CARGO_TARGET_DIR=$work/target "$source/scripts/build-release" "$arch" >"$work/build.log" 2>&1 || {
+			tail -n 20 "$work/build.log" >&2
+			die "the build for $arch failed"
+		}
+		cp "$work/target/$arch-unknown-linux-musl/release/edgegauge" "$work/bundle.new/edgegauge-$arch"
+	done
+	cp "$source/packaging/edgegauge.service" "$source/packaging/$name" "$work/bundle.new/"
+	printf 'published=%s\nchannel=%s\ncommit=%s\n' "$(date +%s)" "$channel" "$commit" >"$work/bundle.new/release"
+}
+
+sign() {
+	run tar --owner=0 --group=0 --numeric-owner -C "$work/bundle.new" -cf "$work/bundle.new.tar" .
+	run rm -f "$work/bundle.new.tar.sig"
+	run ssh-keygen -q -Y sign -f "$key" -n "$name" "$work/bundle.new.tar"
+	run rm -rf "$work/bundle" "$work/bundle.tar" "$work/bundle.tar.sig"
+	run mv "$work/bundle.new" "$work/bundle"
+	run mv "$work/bundle.new.tar.sig" "$work/bundle.tar.sig"
+	run mv "$work/bundle.new.tar" "$work/bundle.tar"
+}
+
+# The same commit is not built and signed again, unless the key is another: a device can follow later.
+signed_already() {
+	[ -f "$work/bundle.tar" ] && grep -qxF "commit=$commit" "$work/bundle/release" &&
+		grep -qxF "channel=$channel" "$work/bundle/release" &&
+		ssh-keygen -Y verify -f <(echo "$name $(cat "$key.pub")") -I "$name" -n "$name" \
+			-s "$work/bundle.tar.sig" <"$work/bundle.tar" >/dev/null 2>&1
+}
+
+# SUDO='sudo -A' asks for this machine's password in another way.
+update_here() {
+	# shellcheck disable=SC2086 # it may hold options
+	run ${SUDO:-sudo} "$installed" install "$work"
+}
+
+update_over_ssh() {
+	local dir file status=0
+	if [ "${DRY_RUN:-}" = 1 ]; then
+		echo "+ ssh $1 sudo $installed install <a copy of the bundle>"
+		return
+	fi
+	dir=$(ssh -n "$1" 'mktemp -d /tmp/edgegauge-update.XXXXXX') || return 1
+	# It goes into commands below, and the device chose it.
+	[[ $dir =~ ^/tmp/edgegauge-update\.[A-Za-z0-9]+$ ]] || return 1
+	for file in bundle.tar bundle.tar.sig; do
+		# shellcheck disable=SC2029 # meant to be put in here
+		ssh "$1" "cat > $dir/$file" <"$work/$file" || status=1
+	done
+	[ "$status" != 0 ] || ssh -t "$1" "sudo $installed install $dir" || status=1
+	# shellcheck disable=SC2029
+	ssh -n "$1" "rm -r $dir" || true
+	return "$status"
+}
+
+update() {
+	say "== $1"
+	if [ "$1" = here ]; then update_here; else update_over_ssh "$1"; fi
+}
+
+main() {
+	channel=${1:-}
+	case $channel in beta | main) shift ;; *) die 'usage: scripts/publish-update beta|main [device...]' ;; esac
+	local devices=("$@") device failed=()
+	[ ${#devices[@]} -gt 0 ] || mapfile -t devices < <(grep -vE '^[[:space:]]*(#|$)' "$home/devices")
+	[ ${#devices[@]} -gt 0 ] || die "no device: write one per line in $home/devices"
+	for device in "${devices[@]}"; do
+		[[ $device =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || die "device \"$device\": expected \"here\" or a name for ssh"
+	done
+	need_key
+	fetch
+	if ! signed_already; then
+		approve
+		build
+		sign
+	fi
+	for device in "${devices[@]}"; do
+		update "$device" || failed+=("$device")
+	done
+	[ ${#failed[@]} = 0 ] || die "not updated: ${failed[*]}"
+	say 'done'
+}
+
+main "$@"

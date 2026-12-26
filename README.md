@@ -21,6 +21,33 @@ The decisions are in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 Access is over the tailnet only.
 
+## Update
+
+One machine, the master, builds what is on GitHub's `beta` branch, signs it and installs it on
+your devices over the tailnet by SSH.
+
+```sh
+scripts/publish-update beta           # every device in the list
+scripts/publish-update beta <device>  # one device, by its ssh name
+```
+
+`main` is for finished releases; there are none yet. The command lists the new commits and waits for your `y`. Then
+it asks for the key's passphrase once, and for each device's `sudo` password.
+
+This is not unattended: nothing updates on a schedule, and no device listens for updates. Each
+device checks the signature and refuses an older version, installs, checks that the page and
+the figures answer at the tailnet address, and checks again 20 s later that the same process
+still runs. If a check fails, it puts the earlier version back by itself.
+
+To go back by hand, on the device as root:
+
+```sh
+/var/lib/edgegauge-update/edgegauge-update back
+```
+
+Set-up of the master and the devices: [`docs/UPDATE.md`](docs/UPDATE.md). A single machine, by hand:
+[`docs/INSTALL.md`](docs/INSTALL.md#update).
+
 ## License
 
 AGPL-3.0-or-later (see [`LICENSE`](LICENSE)): changes to edgegauge, also those only run as a service over a network,

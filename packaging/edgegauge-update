@@ -1,0 +1,243 @@
+#!/bin/sh
+# Puts a signed version of edgegauge in place, on the machine it runs on, and goes back by itself
+# when the new one does not answer. Run as root:
+#   edgegauge-update install <directory with bundle.tar and bundle.tar.sig>
+#   edgegauge-update back        to the version before the last change; again: forth
+# DRY_RUN=1 checks the bundle and changes nothing. See docs/UPDATE.md.
+set -eu
+umask 022
+
+root=${EDGEGAUGE_ROOT:-} # another root directory, for the tests
+# Root takes neither from whoever calls it through sudo.
+if [ "$(/usr/bin/id -u)" = 0 ]; then
+	root=
+	PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+	export PATH
+	# Out of the caller's session: with KillUserProcesses=yes a dropped connection ends all in it.
+	! grep -q /user.slice/ /proc/self/cgroup || exec systemd-run --scope --quiet -- "$0" "$@"
+fi
+state=$root/var/lib/edgegauge-update
+name=edgegauge-update # who signs, and what for: both are part of the signature
+unit=$root/etc/systemd/system/edgegauge.service
+search=$unit.d/50-edgegauge-update.conf
+most_bytes=67108864
+undo= # the set of files from before, while a change is unproven
+
+# The one who started it may be gone by now, the connection with them.
+say() { echo "$name: $1" || true; }
+die() {
+	echo "$name: $1" >&2 || true
+	exit 1
+}
+
+# Where the binary goes: /usr may come read-only in an image. Then it is kept in /var, and systemd
+# is told to look there first; with the file deleted it finds the image's again.
+# Tried by writing: busybox's test -w says yes to root on a read-only filesystem.
+probe=$root/usr/local/bin/.edgegauge-update
+if (: >"$probe") 2>/dev/null; then
+	rm -f "$probe"
+	binary=$root/usr/local/bin/edgegauge
+else
+	binary=$state/bin/edgegauge
+fi
+
+# A set is a directory with some of these files; one that is missing is missing on the machine too.
+path_of() {
+	case $1 in
+	binary) echo "$binary" ;;
+	unit) echo "$unit" ;;
+	search) echo "$search" ;;
+	release) echo "$state/release" ;;
+	esac
+}
+
+# put <file> <mode> <path>: whole or not at all.
+put() {
+	stage "$@" && mv -f "$3.new" "$3"
+}
+
+stage() {
+	mkdir -p "${3%/*}" && cp "$1" "$3.new" && chmod "$2" "$3.new"
+}
+
+save_set() {
+	rm -rf "$1"
+	mkdir "$1"
+	for part in binary unit search release; do
+		path=$(path_of "$part")
+		[ ! -e "$path" ] || cp "$path" "$1/$part"
+	done
+}
+
+# Everything that needs room on the disk comes before the first change: the new files beside the
+# old ones, and a second name for each old one. From then on files are only renamed or deleted.
+prepare() {
+	for part in binary unit search release; do
+		path=$(path_of "$part")
+		mode=644
+		[ "$part" != binary ] || mode=755
+		rm -f "$path.before"
+		[ ! -e "$path" ] || ln "$path" "$path.before"
+		[ ! -e "$1/$part" ] || stage "$1/$part" "$mode" "$path"
+	done
+	sync
+}
+
+# turn_to new|before: a file that has no such version is not there in it.
+turn_to() {
+	for part in binary unit search release; do
+		path=$(path_of "$part")
+		if [ -e "$path.$1" ]; then mv -f "$path.$1" "$path"; else rm -f "$path"; fi || return 1
+	done
+	sync
+	systemctl daemon-reload && systemctl restart edgegauge
+}
+
+clean() {
+	for part in binary unit search release; do
+		path=$(path_of "$part")
+		rm -f "$path.new" "$path.before"
+	done
+	rm -rf "$state/staging"
+}
+
+port() {
+	found=$(sed -n 's/^[[:space:]]*port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' \
+		"$root/etc/edgegauge/config.toml" | head -n 1)
+	echo "${found:-8470}"
+}
+
+# answers <set>: whether the running agent is the set's, and gives the page and the figures.
+answers() {
+	pid=$(systemctl show -p MainPID --value edgegauge) || return 1
+	[ "${pid:-0}" -gt 0 ] || return 1
+	[ ! -e "$1/binary" ] || cmp -s "$1/binary" "$root/proc/$pid/exe" || return 1
+	address=$(tailscale ip -4 | head -n 1)
+	for page in / /api/v1/status; do
+		curl -q --noproxy '*' -gsf -m 5 -o /dev/null "http://$address:$(port)$page" || return 1
+	done
+}
+
+# Longer than one sample (10 s) and one restart (5 s) with the same process.
+healthy() {
+	tries=0
+	until answers "$1"; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 45 ] || return 1
+		sleep 1
+	done
+	first=$pid
+	sleep 20
+	answers "$1" && [ "$pid" = "$first" ]
+}
+
+finish() {
+	status=$?
+	trap - EXIT
+	if [ -n "$undo" ]; then
+		status=1
+		say 'the new version does not work here: going back'
+		if turn_to before && healthy "$undo"; then
+			say 'the version from before is running again'
+		else
+			say 'the version from before does not answer either: see journalctl -u edgegauge'
+		fi
+	fi
+	clean
+	exit "$status"
+}
+
+# change_to <set>
+change_to() {
+	if [ "${DRY_RUN:-}" = 1 ]; then
+		say "would change $binary and $unit, and restart edgegauge"
+		return
+	fi
+	save_set "$state/staging/before"
+	prepare "$1"
+	# A connection that drops must not leave a version nobody checked.
+	trap '' HUP INT QUIT TERM PIPE
+	undo=$state/staging/before
+	turn_to new
+	healthy "$1" || exit 1
+	undo=
+	rm -rf "$state/previous"
+	mv "$state/staging/before" "$state/previous"
+}
+
+value() { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n 1; }
+
+# Copied first, to where only root writes: what is checked is what is used.
+open_bundle() {
+	for file in bundle.tar bundle.tar.sig; do
+		[ -f "$1/$file" ] && [ ! -L "$1/$file" ] || die "$1/$file is not a file"
+	done
+	head -c "$most_bytes" <"$1/bundle.tar" >"$state/staging/bundle.tar"
+	head -c 65536 <"$1/bundle.tar.sig" >"$state/staging/bundle.tar.sig"
+	ssh-keygen -Y verify -f "$state/signers" -I "$name" -n "$name" \
+		-s "$state/staging/bundle.tar.sig" <"$state/staging/bundle.tar" >/dev/null 2>&1 ||
+		die "the bundle is not signed by a key in $state/signers: nothing was changed"
+	mkdir "$state/staging/new"
+	tar -xf "$state/staging/bundle.tar" -C "$state/staging/new"
+}
+
+# So that nothing older is accepted from now on.
+remember() {
+	echo "$published" >"$state/staging/newest"
+	put "$state/staging/newest" 644 "$state/newest"
+}
+
+install_bundle() {
+	open_bundle "$1"
+	new=$state/staging/new
+	published=$(value published "$new/release")
+	newest=$(cat "$state/newest" 2>/dev/null || true)
+	case $published in '' | *[!0-9]*) die "the bundle's date is \"$published\": expected seconds" ;; esac
+	[ "$published" -ge "${newest:-0}" ] ||
+		die 'a newer version was installed here before: nothing was changed (to go back: edgegauge-update back)'
+	commit=$(value commit "$new/release")
+	if cmp -s "$new/release" "$state/release"; then
+		[ "${DRY_RUN:-}" = 1 ] || remember
+		say "already at $commit"
+		return
+	fi
+	set=$state/staging/set
+	mkdir "$set"
+	mv "$new/edgegauge-$(uname -m)" "$set/binary" || die "the bundle has nothing for $(uname -m)"
+	chmod 755 "$set/binary"
+	mv "$new/edgegauge.service" "$set/unit"
+	cp "$new/release" "$set/release"
+	[ "$binary" != "$state/bin/edgegauge" ] ||
+		printf '[Service]\nExecSearchPath=%s:/usr/local/bin:/usr/bin\n' "${binary%/*}" >"$set/search"
+	sh -n "$new/edgegauge-update" || die 'the updater in the bundle cannot be read'
+	change_to "$set"
+	[ "${DRY_RUN:-}" != 1 ] || return 0
+	remember
+	put "$new/edgegauge-update" 755 "$state/edgegauge-update"
+	say "$(value channel "$state/release") $commit is running"
+}
+
+go_back() {
+	[ -d "$state/previous" ] || die 'there is no version from before'
+	cp -R "$state/previous" "$state/staging/set"
+	change_to "$state/staging/set"
+	[ "${DRY_RUN:-}" = 1 ] || say "running: $(value commit "$state/release" | grep . || echo 'the version from before edgegauge-update')"
+}
+
+usage() {
+	echo 'usage: edgegauge-update install <directory> | back' >&2
+	exit 2
+}
+
+case ${1:-} in install) [ $# = 2 ] || usage ;; back) [ $# = 1 ] || usage ;; *) usage ;; esac
+[ -f "$state/signers" ] || die "$state/signers is missing: see docs/UPDATE.md"
+# Whoever can open it can hold it, and a plugin must not.
+(umask 077 && : >>"$state/lock")
+chmod 600 "$state/lock"
+exec 9>"$state/lock"
+flock -n 9 || die 'another update is running'
+trap finish EXIT
+trap 'exit 1' HUP INT QUIT TERM
+rm -rf "$state/staging"
+mkdir -m 700 "$state/staging"
+if [ "$1" = install ]; then install_bundle "$2"; else go_back; fi

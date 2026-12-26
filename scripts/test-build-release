@@ -37,4 +37,14 @@ for wanted in "--remap-path-prefix=$private=/build" '=/edgegauge ' '=/cargo ' \
 		exit 1
 	}
 done
+planned=$(HOME=$private DRY_RUN=1 "$here/build-release" x86_64)
+grep -qF 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld' <<<"$planned" &&
+	grep -qF -e '--target x86_64-unknown-linux-musl' <<<"$planned" || {
+	echo 'test-build-release: the plan for x86_64 names another target' >&2
+	exit 1
+}
+! DRY_RUN=1 "$here/build-release" riscv64 >/dev/null 2>&1 || {
+	echo 'test-build-release: an unknown architecture was accepted' >&2
+	exit 1
+}
 echo 'test-build-release: ok'

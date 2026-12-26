@@ -90,6 +90,11 @@ All notable changes to this project are written here, in the form of
   a shorter one.
 - Another period opens without a dark moment: the page asks for the other periods ahead, and keeps
   the charts it has until the new ones are there.
+- `scripts/build-release x86_64` builds the static binary for PCs and servers too.
+- An updater, `packaging/edgegauge-update`: it accepts only a version signed by your key, checks
+  that the agent answers after the change, and puts the version from before back when it does not.
+- `scripts/publish-update beta|main`: one machine builds and signs what is on GitHub and updates the
+  others over the tailnet. See `docs/UPDATE.md`.
 
 ### Security
 

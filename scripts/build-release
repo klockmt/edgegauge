@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# Builds the static release binary for ARM64 (musl), the same bytes from any checkout, with no
-# path of this machine in it. Needs `rustup target add aarch64-unknown-linux-musl`.
-# Usage: scripts/build-release    DRY_RUN=1 prints what would be run
+# Builds the static release binary (musl), the same bytes from any checkout, with no path of this
+# machine in it. Needs `rustup target add <architecture>-unknown-linux-musl`.
+# Usage: scripts/build-release [aarch64 | x86_64]    DRY_RUN=1 prints what would be run
 set -euo pipefail
 cd "$(dirname "$0")/.."
-target=aarch64-unknown-linux-musl
+arch=${1:-aarch64}
+case $arch in
+aarch64 | x86_64) ;;
+*)
+	echo "build-release: architecture \"$arch\": expected aarch64 or x86_64" >&2
+	exit 2
+	;;
+esac
+target=$arch-unknown-linux-musl
 cargo_home=${CARGO_HOME:-$HOME/.cargo}
 target_dir=${CARGO_TARGET_DIR:-$PWD/target}
 binary=$target_dir/$target/release/edgegauge
@@ -24,7 +32,7 @@ flags() {
 # rust-lld, which comes with Rust, links it: no C cross compiler is needed.
 build() {
 	local command=(env CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$target_dir"
-		CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+		"CARGO_TARGET_${arch^^}_UNKNOWN_LINUX_MUSL_LINKER=rust-lld"
 		cargo build --release --locked --target "$target")
 	if [ "${DRY_RUN:-}" = 1 ]; then
 		echo "+ CARGO_ENCODED_RUSTFLAGS=$(flags | tr '\037' ' ') ${command[*]}"

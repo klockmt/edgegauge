@@ -20,7 +20,7 @@ cargo run -- schema schema                 # rewrite schema/*.json after changin
 The page is embedded when the binary is built: after editing `web/`, stop the server and run it again.
 
 A plain release build keeps the build machine's paths, the user name among them, in its panic
-messages. For a binary that leaves your machine, a static ARM64 one:
+messages. For a binary that leaves your machine, a static one, for ARM64 unless `x86_64` is given:
 
 ```sh
 rustup target add aarch64-unknown-linux-musl   # once
