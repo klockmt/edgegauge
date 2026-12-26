@@ -53,6 +53,16 @@ query, and the states `first-run` and `nulls`, answer gaps. There is one set of 
 each curve is moved to end at the figure of the chosen state, and a series with no figure there
 answers gaps.
 
+## The commands
+
+`edgegauge setup|update|remove|hub|device` run the text of `packaging/hub.sh` and `install.sh`, which the
+program holds. `scripts/check` tests them on made-up machines; after a change, install for real, on clean
+systems (rootless `podman`, about 15 min):
+
+```sh
+scripts/build-release x86_64 && scripts/test-install-systems
+```
+
 ## Who owns which file
 
 The four lots change only their own files. Each contract is written at the top of its module.

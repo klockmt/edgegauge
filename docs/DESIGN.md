@@ -87,9 +87,10 @@ Minimum and maximum are kept so that a mean does not hide a peak.
 | Where | On the VM, which also runs its own agent | Always on, saves the phone's flash from the long history of all machines, and still shows the last state when the phone is down |
 | What it is | The agent itself, with the machines it follows in its configuration; no second service or port (settled on 2026-12-26) | One address to open, one program to update |
 | Changing machine | Three lines at the top right, shown only on a hub: a list with each machine's state. A machine that is silent keeps its last figures, with their age | Asked for by the owner |
-| Which machines | Listed by hand, a name and an address each | Finding them would need `tailscaled`'s socket, which the sandbox hides |
+| Which machines | A list in `hub.toml`, a name, an address and a limit each, which `edgegauge device` writes as root | The agent cannot find them: `tailscaled`'s socket is hidden from it |
+| Which machine is the hub | `edgegauge hub` there, or `edgegauge hub <machine>` from the owner's, over `ssh`; one at a time (settled on 2026-12-26) | The master decides without having to be the hub, and nothing listens for orders |
 | Collection | Pulls each agent every 10 s; after an outage, fetches what it missed from the agent's local history | No CORS or mixed content in the browser: one origin serves the page. What is older than 7 days is not fetched: the hub was away that long, or is new |
-| History limit, today | 1 GB for each machine, in a directory of its own, with the agent's four levels | The agent's code as it is; years of history |
+| History limit, today | Up to 1 GB for each machine and 5 GB for all, set by `device add --cache`, in a directory of its own, with the agent's four levels | The agent's code as it is; years of history |
 | History limit, later | Chosen on the hub's page: 1, 5, 10 or 20 GB, default 5 GB; asks for confirmation before a smaller limit deletes data | The VM has the space |
 | The one write | Only that limit, only on the hub, only those four values, checked by the server and refused when the request comes from another site | Everyone on the tailnet can change it, as there are no users; fixed values keep the damage small |
 
@@ -124,6 +125,7 @@ Tailscale and AdGuard: without them it cannot be reached, or the home has no DNS
 | Connections | 24 at once and 8 from one address, over every address the agent listens on; 10 s for a request's head, which also ends an idle connection; past 60 s a connection finishes the answer it is on, within another 60 s (settled on 2026-12-25) | A browser opens 6, and one device has two addresses, so another still gets in. A phone on a slow relayed connection has a minute or more for any answer; a client that does not read is cut. Each send buffer is 64 KiB: left to the kernel it grows to 2.5 MB, and what is not read counts in the service's memory |
 | The service's user | `DynamicUser=` with a user `edgegauge` named in `sysusers.d`, which systemd then uses | On musl there is no NSS: the D-Bus daemon cannot look a dynamic user up and drops the connection, and failed services and the clock go missing without an error |
 | `metrics.d` | `/run/edgegauge/metrics.d`, root's, made by `tmpfiles.d` | There at boot for privileged writers, with or without the agent, and kept when it restarts |
+| Installing | One script, `install.sh`, which the program also holds for `setup`, `update` and `remove`; versions come from GitHub Releases, signed by the owner's key or a spare one kept away from the machines (settled on 2026-12-26) | A stolen GitHub account cannot reach who has it installed. No container: it would need most of the host open to measure it |
 | Hub's sandbox | Wider than the agent's: it must also reach Telegram | The tailnet-only address filter would block the alerts |
 | On the phone | A package inside the image | `/usr` is immutable |
 | On the VM | Directly with systemd, not in a container | A container would need wide access to the host to measure it |

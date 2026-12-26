@@ -106,12 +106,17 @@ has no login: being on the tailnet is what grants reading. `tests/`, `fixtures/`
 - sinks: writing and deleting files in the history's directory
 
 ### S7 build and install
-- paths: `scripts/build-release`, `scripts/check-binary`, `packaging/**`, `build.rs`, `Cargo.toml`
+- paths: `install.sh`, `scripts/build-release`, `scripts/check-binary`, `scripts/publish-*`, `packaging/**`, `build.rs`, `Cargo.toml`
 - reached by: P4
 - input: the environment of the build, the modes and owners of the installed files
 - invariants:
   - I12 The service has no capability and cannot write outside its state directory. Enforced:
     `packaging/edgegauge.service`.
+  - I16 Nothing downloaded is unpacked or run before its signature is checked, and nothing older than what was
+    there is taken. Enforced: `install.sh` `get_version`, `packaging/edgegauge-update` `open_bundle`, `install_bundle`.
+    The first `install.sh` itself is trusted for coming from GitHub over TLS.
+  - I17 What another machine sends to a hub is files with checked names, never a command. Enforced: `packaging/hub.sh`
+    `import_hub`, `hand_over_at`.
 - sinks: files installed as root
 
 ### S9 a hub's machines
