@@ -3,18 +3,25 @@ use std::sync::Mutex;
 
 use axum::body::{Body, to_bytes};
 use axum::http::HeaderMap;
+use serde_json::json;
 use tower::ServiceExt;
 
 use super::*;
 use crate::api::{Range, Series};
+use crate::config::HubMachine;
 
 /// Answers fixed figures and remembers the history query it got.
 struct FakeSource {
     has_history: bool,
+    others: Vec<Arc<Remote>>,
     asked: Mutex<Option<HistoryQuery>>,
 }
 
 impl Source for FakeSource {
+    fn others(&self) -> &[Arc<Remote>] {
+        &self.others
+    }
+
     async fn status(&self) -> Status {
         let mut status = Status::default();
         status.machine.name = Some("fake".to_owned());
@@ -41,9 +48,19 @@ impl Source for FakeSource {
     }
 }
 
+/// One the hub follows, where nothing listens and nothing can be kept.
+fn silent_machine() -> Remote {
+    let machine = HubMachine {
+        id: "phone".to_owned(),
+        address: "127.0.0.1:1".parse().unwrap(),
+    };
+    Remote::new(&machine, Path::new("/dev/null"))
+}
+
 fn app(has_history: bool) -> (Router, Arc<FakeSource>) {
     let source = Arc::new(FakeSource {
         has_history,
+        others: vec![Arc::new(silent_machine())],
         asked: Mutex::new(None),
     });
     let hosts = AllowedHosts::new("127.0.0.1".parse().unwrap());
@@ -258,5 +275,38 @@ async fn guards_every_answer_with_its_headers() {
                 .keys()
                 .any(|k| k.as_str().starts_with("access-control"))
         );
+    }
+}
+
+#[tokio::test]
+async fn lists_its_own_machine_first_and_then_those_it_follows() {
+    let list = json(&fetch("/api/v1/machines").await);
+    assert_eq!(list["schema"], "edgegauge.machines/v1");
+    let own = &list["machines"][0];
+    assert_eq!((&own["id"], &own["name"]), (&json!(null), &json!("fake")));
+    let phone = &list["machines"][1];
+    assert_eq!(
+        (&phone["id"], &phone["age_s"]),
+        (&json!("phone"), &json!(null))
+    );
+}
+
+#[tokio::test]
+async fn answers_only_for_the_machines_it_follows() {
+    let cases = [
+        ("phone/status", StatusCode::SERVICE_UNAVAILABLE),
+        ("phone/block-devices", StatusCode::SERVICE_UNAVAILABLE),
+        (
+            "phone/history?series=cpu.usage_pct&period=1h",
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        ("phone/history?period=1h", StatusCode::BAD_REQUEST),
+        ("other/status", StatusCode::NOT_FOUND),
+        ("other/history?period=1h", StatusCode::NOT_FOUND),
+        ("..%2Fphone/status", StatusCode::NOT_FOUND),
+    ];
+    for (path, wanted) in cases {
+        let answer = fetch(&format!("/api/v1/machines/{path}")).await;
+        assert_eq!(answer.status, wanted, "{path}");
     }
 }

@@ -9,14 +9,17 @@ use std::future::Future;
 use std::sync::Arc;
 
 use axum::extract::rejection::QueryRejection;
-use axum::extract::{Query, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 
-use crate::api::{BlockDevices, Capabilities, HistoryAnswer, Status};
+use crate::api::{
+    BlockDevices, Capabilities, HistoryAnswer, MachineSummary, Machines, MachinesSchema, Status,
+};
+use crate::hub::Remote;
 use crate::query::HistoryQuery;
 pub use hosts::AllowedHosts;
 
@@ -32,6 +35,10 @@ pub trait Source: Send + Sync + 'static {
     fn history(&self, query: HistoryQuery) -> impl Future<Output = Option<HistoryAnswer>> + Send;
     fn capabilities(&self) -> impl Future<Output = Capabilities> + Send;
     fn block_devices(&self) -> impl Future<Output = BlockDevices> + Send;
+    /// The other machines a hub answers for.
+    fn others(&self) -> &[Arc<Remote>] {
+        &[]
+    }
 }
 
 /// Every route of the agent.
@@ -41,6 +48,13 @@ pub fn router<S: Source>(source: Arc<S>, hosts: AllowedHosts) -> Router {
         .route("/api/v1/history", get(history::<S>))
         .route("/api/v1/capabilities", get(capabilities::<S>))
         .route("/api/v1/block-devices", get(block_devices::<S>))
+        .route("/api/v1/machines", get(machines::<S>))
+        .route("/api/v1/machines/{id}/status", get(other_status::<S>))
+        .route("/api/v1/machines/{id}/history", get(other_history::<S>))
+        .route(
+            "/api/v1/machines/{id}/block-devices",
+            get(other_block_devices::<S>),
+        )
         .route("/api/v1/schema", get(schema))
         .route("/healthz", get(healthz))
         .fallback(asset)
@@ -94,15 +108,89 @@ async fn block_devices<S: Source>(State(source): State<Arc<S>>) -> Json<BlockDev
 
 type Pairs = Result<Query<Vec<(String, String)>>, QueryRejection>;
 
-async fn history<S: Source>(State(source): State<Arc<S>>, pairs: Pairs) -> Response {
+fn history_query(pairs: Pairs) -> Result<HistoryQuery, StatusCode> {
     let query = pairs.ok().and_then(|Query(p)| HistoryQuery::parse(&p).ok());
-    let Some(query) = query else {
-        return (StatusCode::BAD_REQUEST, "bad request\n").into_response();
+    query.ok_or(StatusCode::BAD_REQUEST)
+}
+
+/// The words for an answer that is not there.
+fn refusal(status: StatusCode) -> Response {
+    let text = match status {
+        StatusCode::BAD_REQUEST => "bad request\n",
+        StatusCode::NOT_FOUND => "not found\n",
+        _ => "unavailable\n",
+    };
+    (status, text).into_response()
+}
+
+async fn history<S: Source>(State(source): State<Arc<S>>, pairs: Pairs) -> Response {
+    let query = match history_query(pairs) {
+        Ok(query) => query,
+        Err(status) => return refusal(status),
     };
     match source.history(query).await {
         Some(answer) => Json(answer).into_response(),
-        None => (StatusCode::SERVICE_UNAVAILABLE, "history unavailable\n").into_response(),
+        None => refusal(StatusCode::SERVICE_UNAVAILABLE),
     }
+}
+
+async fn machines<S: Source>(State(source): State<Arc<S>>) -> Json<Machines> {
+    let own = source.status().await;
+    let own = MachineSummary {
+        id: None,
+        name: own.machine.name,
+        kind: Some(own.machine.kind),
+        state: Some(own.state),
+        age_s: Some(0),
+    };
+    let others = source.others().iter().map(|other| other.summary());
+    Json(Machines {
+        schema: MachinesSchema::V1,
+        machines: std::iter::once(own).chain(others).collect(),
+    })
+}
+
+/// A name the hub does not follow gets the answer of a path that is not there.
+fn other<'a, S: Source>(source: &'a S, id: &str) -> Result<&'a Remote, StatusCode> {
+    let found = source.others().iter().find(|other| other.id() == id);
+    found.map(Arc::as_ref).ok_or(StatusCode::NOT_FOUND)
+}
+
+/// `Age` says how long ago the figures were true: they are kept while the machine is silent.
+async fn other_status<S: Source>(State(source): State<Arc<S>>, Path(id): Path<String>) -> Response {
+    let known = match other(&*source, &id) {
+        Ok(machine) => machine.status().await,
+        Err(status) => return refusal(status),
+    };
+    let Some(known) = known else {
+        return refusal(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let age = [(header::AGE, known.age_s.to_string())];
+    (age, Json(known.status)).into_response()
+}
+
+async fn other_history<S: Source>(
+    State(source): State<Arc<S>>,
+    Path(id): Path<String>,
+    pairs: Pairs,
+) -> Response {
+    let answer = async {
+        let machine = other(&*source, &id)?;
+        let answer = machine.history(history_query(pairs)?).await;
+        answer.ok_or(StatusCode::SERVICE_UNAVAILABLE)
+    };
+    answer.await.map(Json).map_err(refusal).into_response()
+}
+
+async fn other_block_devices<S: Source>(
+    State(source): State<Arc<S>>,
+    Path(id): Path<String>,
+) -> Response {
+    let answer = async {
+        let answer = other(&*source, &id)?.block_devices().await;
+        answer.ok_or(StatusCode::SERVICE_UNAVAILABLE)
+    };
+    answer.await.map(Json).map_err(refusal).into_response()
 }
 
 async fn schema() -> Json<serde_json::Map<String, serde_json::Value>> {

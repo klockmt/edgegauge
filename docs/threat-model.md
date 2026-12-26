@@ -114,6 +114,18 @@ has no login: being on the tailnet is what grants reading. `tests/`, `fixtures/`
     `packaging/edgegauge.service`.
 - sinks: files installed as root
 
+### S9 a hub's machines
+- paths: `src/hub.rs`, `src/hub/fetch.rs`
+- reached by: an agent of the tailnet that the hub's configuration names, when that machine is taken over
+- input: its status, capabilities, history and disks, as JSON
+- invariants:
+  - I13 An answer is limited in size and time. Enforced: `src/hub/fetch.rs` `MAX_ANSWER_BYTES`, `TIMEOUT`.
+  - I14 What a machine says is kept in its own directory, within its own limit, and only with a clock that agrees
+    with the hub's. Enforced: `src/hub.rs` `Remote`, `src/config.rs` `is_machine_id`.
+  - I15 The hub asks only the addresses of its configuration; a request names a machine, never an address. Enforced:
+    `src/server.rs` `other`.
+- sinks: the hub's history files, the page
+
 ## Global invariants
 - G1 The agent never changes the machine's settings or services. Enforced: `packaging/edgegauge.service` `ProtectSystem=`,
   and the absence of any such call in `src/`.

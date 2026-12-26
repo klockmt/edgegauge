@@ -13,6 +13,7 @@ use crate::agent::{self, Agent};
 use crate::cli::ServeOptions;
 use crate::config::Config;
 use crate::demo::Demo;
+use crate::hub;
 use crate::listen::{Door, Service};
 use crate::server::Source;
 use crate::server::connections::{self, Gate};
@@ -56,6 +57,9 @@ pub async fn serve(options: &ServeOptions) -> Result<(), Box<dyn Error>> {
 async fn run_agent(door: Door, config: Config) -> io::Result<()> {
     let (agent, sampler) = Agent::new(config, Path::new("/"));
     tokio::spawn(agent::sample_forever(agent.clone(), sampler));
+    for other in agent.others() {
+        tokio::spawn(hub::follow_forever(other.clone()));
+    }
     let served = answer(door, agent.clone()).await;
     agent.flush().await;
     served

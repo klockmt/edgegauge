@@ -14,7 +14,7 @@ one setting that writes, its history limit (before: read-only everywhere).
 |---|---|---|
 | v0.1 | The agent and its page on the phone, with the phone's plugin | The figures kept match the Python dashboard's JSON over 7 days, side by side on another port, with no unexplained difference; then the Python one is removed. The repo opens to the public with this release and is private until then |
 | v0.2 | The agent on the VM, with container states (Podman) | Open |
-| v0.3 | The hub: one page for all machines, long history, alerts | Open |
+| v0.3 | The hub: one page for all machines, long history, alerts | Open: the page and the history are there since 2026-12-26; the limit chosen on the page and the alerts are missing |
 
 Until v0.3 each machine has its own page. x86 and other distros are listed as supported only once tested.
 
@@ -85,8 +85,12 @@ Minimum and maximum are kept so that a mean does not hide a peak.
 | Topic | Decision | Why |
 |---|---|---|
 | Where | On the VM, which also runs its own agent | Always on, saves the phone's flash from the long history of all machines, and still shows the last state when the phone is down |
-| Collection | Pulls each agent; after an outage, fetches what it missed from the agent's local history | No CORS or mixed content in the browser: one origin serves the page. A gap older than 7 days comes back at the coarser level the agent still has |
-| History limit | Chosen on the hub's page: 1, 5, 10 or 20 GB, default 5 GB; asks for confirmation before a smaller limit deletes data | The VM has the space |
+| What it is | The agent itself, with the machines it follows in its configuration; no second service or port (settled on 2026-12-26) | One address to open, one program to update |
+| Changing machine | Three lines at the top right, shown only on a hub: a list with each machine's state. A machine that is silent keeps its last figures, with their age | Asked for by the owner |
+| Which machines | Listed by hand, a name and an address each | Finding them would need `tailscaled`'s socket, which the sandbox hides |
+| Collection | Pulls each agent every 10 s; after an outage, fetches what it missed from the agent's local history | No CORS or mixed content in the browser: one origin serves the page. What is older than 7 days is not fetched: the hub was away that long, or is new |
+| History limit, today | 1 GB for each machine, in a directory of its own, with the agent's four levels | The agent's code as it is; years of history |
+| History limit, later | Chosen on the hub's page: 1, 5, 10 or 20 GB, default 5 GB; asks for confirmation before a smaller limit deletes data | The VM has the space |
 | The one write | Only that limit, only on the hub, only those four values, checked by the server and refused when the request comes from another site | Everyone on the tailnet can change it, as there are no users; fixed values keep the damage small |
 
 ### Alerts

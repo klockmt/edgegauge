@@ -438,6 +438,33 @@ impl BlockDevices {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum MachinesSchema {
+    #[default]
+    #[serde(rename = "edgegauge.machines/v1")]
+    V1,
+}
+
+/// One machine of the list, by the last figures it gave.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MachineSummary {
+    /// Its place in `/api/v1/machines/<id>/…`; `null` for the machine that answers.
+    pub id: Option<String>,
+    pub name: Option<String>,
+    /// `null`, with `state` and `age_s`, while it has not answered yet.
+    pub kind: Option<MachineKind>,
+    pub state: Option<State>,
+    /// The time since it gave them.
+    pub age_s: Option<u64>,
+}
+
+/// `GET /api/v1/machines`: this machine first, then those a hub follows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Machines {
+    pub schema: MachinesSchema,
+    pub machines: Vec<MachineSummary>,
+}
+
 /// `GET /api/v1/capabilities`: what this agent can be asked.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Capabilities {

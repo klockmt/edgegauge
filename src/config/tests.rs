@@ -117,3 +117,26 @@ fn says_when_the_file_is_not_toml_or_not_there() {
     let file = dir.write("some.toml", "[server]\nport = 81");
     assert_eq!(Config::load(&file).unwrap().port, 81);
 }
+
+#[test]
+fn reads_the_machines_of_a_hub() {
+    let hub = Config::parse(
+        "[server]\nport = 80\n[hub.machines]\nphone = \"100.64.0.7\"\npc = \"[::1]:8471\"",
+    );
+    let machines = hub.unwrap().machines;
+    let shown: Vec<_> = machines
+        .iter()
+        .map(|m| format!("{} {}", m.id, m.address))
+        .collect();
+    assert_eq!(shown, ["pc [::1]:8471", "phone 100.64.0.7:80"]);
+}
+
+#[test]
+fn refuses_a_machine_that_is_no_name_or_no_address() {
+    for id in ["\"\"", "\"..\"", "\"a/b\"", "\"a b\""] {
+        let text = error(&format!("[hub.machines]\n{id} = \"100.64.0.7\""));
+        assert!(text.contains("expected a name of at most 64"), "{text}");
+    }
+    assert!(error("[hub.machines]\nphone = \"moto\"").contains("an address such as"));
+    assert!(error("[hub]\nmachine = 1").contains("[hub] takes machines"));
+}

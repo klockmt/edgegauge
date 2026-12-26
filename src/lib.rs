@@ -7,6 +7,7 @@ pub mod collect;
 pub mod config;
 pub mod demo;
 pub mod history;
+pub mod hub;
 pub mod listen;
 pub mod log;
 pub mod plugin_format;

@@ -59,6 +59,26 @@ SELinux stays enforcing: files put in place with `install`, as above, get the ri
 service needs no policy of its own. It runs as `unconfined_service_t`: what confines it is the
 sandbox of its unit, not SELinux.
 
+## A hub
+
+One machine can follow the others and keep a copy of their history: its page then has three lines at
+the top right, to change machine. Give it their names, as you want to read them, and their tailnet
+addresses, in its `/etc/edgegauge/config.toml`, and restart it:
+
+```toml
+[hub.machines]
+moto-g60 = "100.64.0.7"
+pc = "100.64.0.8"
+```
+
+The others need nothing but edgegauge running, reachable from the hub at port 8470. Each goes on
+keeping its own history. The first time, the hub fetches what they recorded in the last 7 days; after
+an outage, what it missed. Each machine's copy takes at most 1 GB, in `machines/` of the history's
+directory. Remove a machine's line to stop following it; its copy stays until you delete it.
+
+The hub does not remember a machine's last figures over a restart of its own: until the machine
+answers again, its page says that nothing is known.
+
 ## Check
 
 ```sh

@@ -2,6 +2,7 @@
 //! `config/edgegauge.example.toml` shows all of them.
 
 use std::fmt;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
@@ -22,6 +23,15 @@ pub struct Config {
     /// The port to listen on.
     pub port: u16,
     pub plugins: PluginSettings,
+    /// The machines a hub follows; none for an agent that is no hub.
+    pub machines: Vec<HubMachine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubMachine {
+    /// Its name in the list, in the API and of its directory.
+    pub id: String,
+    pub address: SocketAddr,
 }
 
 /// Overrides what is read from the machine.
@@ -67,6 +77,7 @@ impl Default for Config {
                 exec_dirs: vec![PathBuf::from("/usr/lib/edgegauge/plugins.d")],
                 metrics_dirs: vec![PathBuf::from("/run/edgegauge/metrics.d")],
             },
+            machines: Vec::new(),
         }
     }
 }
@@ -283,6 +294,39 @@ fn plugins(root: &mut Table, out: &mut PluginSettings) -> Result<(), ConfigError
     section.finish("exec_dirs, metrics_dirs")
 }
 
+/// A directory gets this name: no dot and no slash can be in it.
+fn is_machine_id(id: &str) -> bool {
+    let known = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    (1..=64).contains(&id.len()) && id.bytes().all(known)
+}
+
+/// An address, not a name: a machine of the tailnet keeps its own, and no DNS is asked.
+fn address(value: &Value, port: u16) -> Option<SocketAddr> {
+    let text = value.as_str()?;
+    let with_port = text.parse::<IpAddr>().map(|ip| SocketAddr::new(ip, port));
+    with_port.or_else(|_| text.parse()).ok()
+}
+
+fn hub_machine(id: String, value: &Value, port: u16) -> Result<HubMachine, ConfigError> {
+    let wrong = |expected: &str| invalid(format!("hub.machines.{id}"), value, expected);
+    if !is_machine_id(&id) {
+        return Err(wrong("a name of at most 64 letters, digits, - and _"));
+    }
+    let address = address(value, port).ok_or_else(|| wrong("an address such as \"100.64.0.7\""))?;
+    Ok(HubMachine { id, address })
+}
+
+fn hub(root: &mut Table, port: u16, out: &mut Vec<HubMachine>) -> Result<(), ConfigError> {
+    let mut section = Section::take(root, "hub")?;
+    let mut machines = Table::new();
+    let table = |v: &Value| v.as_table().cloned();
+    section.read("machines", &mut machines, "a table", table)?;
+    for (id, value) in machines {
+        out.push(hub_machine(id, &value, port)?);
+    }
+    section.finish("machines")
+}
+
 impl Config {
     /// Reads the text of a configuration file.
     ///
@@ -302,6 +346,7 @@ impl Config {
         history(&mut root, &mut config.history)?;
         server(&mut root, &mut config.port)?;
         plugins(&mut root, &mut config.plugins)?;
+        hub(&mut root, config.port, &mut config.machines)?;
         match root.iter().next() {
             None => Ok(config),
             Some((key, value)) => Err(invalid(key.clone(), value, "no such section or key")),
