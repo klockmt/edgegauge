@@ -1,11 +1,11 @@
 //! Reading: from the files and from what is still in memory, at the level that suits the question.
 
 use std::collections::HashMap;
-use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use super::block::{Block, LEVELS, Stat, decode, read_names, start_of};
+use super::plain;
 use super::segment::{NAMES, POINTS, records};
 use super::store::Written;
 use crate::api::{Range, Series};
@@ -73,7 +73,7 @@ fn shows(level: usize, time: i64, window: Window, covered: &[(i64, i64)]) -> boo
 
 /// The bytes of a file, unless it was removed for the limit since the view was taken.
 fn read_if_there(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    match fs::read(path) {
+    match plain::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),

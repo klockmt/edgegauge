@@ -115,6 +115,8 @@ All notable changes to this project are written here, in the form of
   the same number, and their figures were mixed.
 - Figures that come and go at every sample no longer fill the memory: a series gives at most 16
   points to one stretch of a coarser level, and a level that holds many is written early.
+- What a plugin leaves in the place of a history file, such as a pipe or a file larger than the
+  memory, no longer stops the agent, now or at its next start.
 
 ### Fixed
 

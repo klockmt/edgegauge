@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use super::block::{Block, LEVELS, LONGEST_GAP_S, all_names, encode, new_names, start_of};
+use super::plain;
 use super::segment::{self, Header, NAMES, POINTS, file_header, record, records};
 use crate::series::SeriesId;
 
@@ -33,7 +34,7 @@ impl Disk for RealDisk {
     fn append(&self, path: &Path, bytes: &[u8], new: bool) -> io::Result<()> {
         let mut options = OpenOptions::new();
         options.append(true).create_new(new).mode(0o600);
-        let mut file = options.open(path)?;
+        let mut file = plain::open(&mut options, path)?;
         let length = file.metadata()?.len();
         let written = file.write_all(bytes).and_then(|()| file.sync_data());
         if written.is_err() {
@@ -122,7 +123,7 @@ impl Drop for Lock {
 fn lock(dir: &Path) -> io::Result<Lock> {
     let mut options = OpenOptions::new();
     options.create(true).write(true).truncate(false).mode(0o600);
-    let file = options.open(dir.join(LOCK_NAME))?;
+    let file = plain::open(&mut options, &dir.join(LOCK_NAME))?;
     file.try_lock().map_err(|error| match error {
         TryLockError::WouldBlock => {
             io::Error::new(ErrorKind::ResourceBusy, "another agent holds the history")
@@ -154,7 +155,7 @@ fn points_span(bytes: &[u8]) -> Option<(i64, i64)> {
 
 fn describe(path: &Path, (seq, level): (u64, usize)) -> io::Result<Segment> {
     let meta = fs::metadata(path)?;
-    let bytes = fs::read(path)?;
+    let bytes = plain::read(path)?;
     let header = segment::header(&bytes);
     let readable = header == Header::Ours { level } && level < LEVELS.len();
     let changed = meta.modified()?.duration_since(UNIX_EPOCH);
@@ -171,7 +172,7 @@ fn describe(path: &Path, (seq, level): (u64, usize)) -> io::Result<Segment> {
 /// The numbers a file gave to series, if more can be appended to it: not when a name is unknown,
 /// as the number after the last could then be one that is taken.
 fn resume(path: &Path, level: usize) -> Option<HashMap<SeriesId, u32>> {
-    let bytes = fs::read(path).ok()?;
+    let bytes = plain::read(path).ok()?;
     if segment::header(&bytes) != (Header::Ours { level }) || !segment::is_whole(&bytes) {
         return None;
     }
@@ -228,10 +229,16 @@ impl Store {
         for entry in fs::read_dir(&self.dir)? {
             let entry = entry?;
             let meta = entry.metadata()?;
+            let named = entry.file_name().to_str().and_then(parse_name);
+            if named.is_some() && !(meta.is_file() && meta.len() <= plain::MOST_BYTES) {
+                // Not the agent's, in the place of one of its files. A directory stays.
+                let _ = fs::remove_file(entry.path());
+                continue;
+            }
             if !meta.is_file() {
                 continue;
             }
-            match entry.file_name().to_str().and_then(parse_name) {
+            match named {
                 Some(named) => self.segments.push(describe(&entry.path(), named)?),
                 None => self.other_bytes += meta.len(),
             }

@@ -144,6 +144,51 @@ fn leaves_a_file_as_it_was_when_an_append_fails() {
     assert_eq!(fs::read(&path).unwrap(), b"onetwo");
 }
 
+fn pipe(path: &Path) {
+    let _ = fs::remove_file(path);
+    let made = std::process::Command::new("mkfifo").arg(path).status();
+    assert!(made.unwrap().success());
+}
+
+/// What `work` gives, or a panic when it waits for ever as an opened pipe does.
+fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(work()));
+    let limit = std::time::Duration::from_secs(5);
+    result.recv_timeout(limit).expect("an end in time")
+}
+
+#[test]
+fn does_not_wait_on_a_pipe_in_place_of_a_file() {
+    let dir = TempDir::new("pipe");
+    let lock = dir.path().join(LOCK_NAME);
+    pipe(&lock);
+    let path = dir.path().to_owned();
+    let opened = in_time(move || Store::open(&path, MUCH, Box::new(RealDisk)).is_ok());
+    assert!(!opened, "without the lock");
+    fs::remove_file(lock).unwrap();
+    let mut store = open(&dir);
+    store.write(0, &block(&[T0])).unwrap();
+    pipe(&dir.path().join(file_name(1, 0)));
+    assert!(in_time(move || store.write(0, &block(&[T0 + 10])).is_err()));
+    open(&dir);
+    assert_eq!(files(&dir), [""; 0], "removed at the start");
+}
+
+#[test]
+fn removes_a_file_larger_than_it_makes_and_keeps_the_others() {
+    let dir = TempDir::new("oversized");
+    let mut store = open(&dir);
+    store.write(0, &block(&[T0])).unwrap();
+    drop(store);
+    // It has no blocks on the disk.
+    let huge = File::create(dir.path().join(file_name(2, 0))).unwrap();
+    huge.set_len(1 << 40).unwrap();
+    let store = open(&dir);
+    assert_eq!(files(&dir), [file_name(1, 0)]);
+    assert_eq!(spans(&store, 0), [(T0, T0)]);
+}
+
 #[test]
 fn is_free_at_once_while_a_child_still_has_a_copy_of_the_lock() {
     let dir = TempDir::new("copy");

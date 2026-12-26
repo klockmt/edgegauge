@@ -17,6 +17,7 @@ mod admitted;
 mod block;
 mod codec;
 mod memory;
+mod plain;
 mod read;
 mod segment;
 mod store;

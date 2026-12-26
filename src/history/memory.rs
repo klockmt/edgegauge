@@ -1,10 +1,10 @@
 //! What is in memory: the samples not yet written, and the coarser points being made of them.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
 use std::io;
 
 use super::block::{Block, LEVELS, Stat, decode, read_names, start_of};
+use super::plain;
 use super::segment::{NAMES, POINTS, records};
 use super::store::{Store, Written};
 use crate::api::SAMPLE_INTERVAL_S;
@@ -293,7 +293,7 @@ impl Memory {
 
     fn replay(&mut self, samples: &[Written], from: i64) -> io::Result<()> {
         for file in samples.iter().filter(|f| f.span.1 >= from) {
-            let bytes = fs::read(&file.path)?;
+            let bytes = plain::read(&file.path)?;
             let mut names = HashMap::new();
             for found in records(&bytes).filter(|r| r.intact()) {
                 if found.kind == NAMES {
