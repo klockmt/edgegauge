@@ -65,6 +65,30 @@ fn hands_out_a_level_once_it_has_waited() {
     assert_eq!(all[3].times, [0]);
 }
 
+/// A figure there at every other sample is a pause each time.
+fn flapping(memory: &mut Memory, times: std::ops::Range<i64>, series: u32) {
+    for time in times.step_by(20) {
+        let ids = (0..series).map(SeriesId::CoreUsagePct);
+        memory.record(time, &ids.map(|id| (id, 1.0)).collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn keeps_a_few_points_of_a_series_that_comes_and_goes() {
+    let mut memory = Memory::new();
+    flapping(&mut memory, 0..3_600, 1);
+    let hour = memory.rollups[2].unwritten(&[SeriesId::CoreUsagePct(0)]);
+    assert_eq!(hour.points(), MOST_PIECES as usize);
+}
+
+#[test]
+fn hands_out_a_level_early_when_it_holds_many_points() {
+    let mut memory = Memory::new();
+    flapping(&mut memory, 0..1_800, 2_000);
+    assert!(memory.take_due(false)[1].points() > MOST_POINTS);
+    assert_eq!(memory.rollups[0].pending.points(), 0);
+}
+
 #[test]
 fn ends_the_open_points_when_the_clock_goes_back() {
     let mut memory = Memory::new();

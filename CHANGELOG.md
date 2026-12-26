@@ -113,6 +113,8 @@ All notable changes to this project are written here, in the form of
 - A mount or sensor whose name the history's files could not give back is not recorded, and a file
   with a name this version cannot read is not continued: after a restart another series could get
   the same number, and their figures were mixed.
+- Figures that come and go at every sample no longer fill the memory: a series gives at most 16
+  points to one stretch of a coarser level, and a level that holds many is written early.
 
 ### Fixed
 

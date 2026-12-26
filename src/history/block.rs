@@ -98,6 +98,11 @@ impl Block {
         }
     }
 
+    /// How many points all the series have together.
+    pub fn points(&self) -> usize {
+        self.series.values().map(Vec::len).sum()
+    }
+
     /// The first and last time, if there is any row.
     pub fn span(&self) -> Option<(i64, i64)> {
         Some((*self.times.first()?, *self.times.last()?))
