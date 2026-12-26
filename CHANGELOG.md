@@ -103,6 +103,7 @@ All notable changes to this project are written here, in the form of
   that does not answer keeps its last figures there, with their age (`docs/INSTALL.md`).
 - A machine that does not report the frequency of its cores says so once, with no empty column.
 - A hub also reads its machines from `hub.toml` beside the configuration, each with its own `limit_bytes`.
+- An update brings the keys accepted from then on, so that a spare key reaches the devices.
 
 ### Security
 
@@ -145,6 +146,7 @@ All notable changes to this project are written here, in the form of
 
 ### Fixed
 
+- Many changes of version in a row no longer leave edgegauge off: systemd refuses the sixth start in 10 s.
 - A touch or a click on the page leaves no blue ring; the keyboard still gets one.
 - The page opens by the machine's name in the tailnet when it is not the kernel's host name.
 - A history request while plugins held all the service's tasks ended the agent: the thread that

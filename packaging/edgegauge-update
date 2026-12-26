@@ -90,7 +90,10 @@ turn_to() {
 		if [ -e "$path.$1" ]; then mv -f "$path.$1" "$path"; else rm -f "$path"; fi || return 1
 	done
 	sync
-	systemctl daemon-reload && systemctl restart edgegauge
+	systemctl daemon-reload || return 1
+	# systemd refuses the sixth start in 10 s, and would leave it off.
+	systemctl reset-failed edgegauge 2>/dev/null || true
+	systemctl restart edgegauge
 }
 
 clean() {
@@ -137,7 +140,10 @@ finish() {
 	if [ -n "$undo" ]; then
 		status=1
 		say 'the new version does not work here: going back'
-		if turn_to before && healthy "$undo"; then
+		if [ ! -e "$undo/binary" ] && [ ! -e "$root/usr/bin/edgegauge" ]; then
+			turn_to before 2>/dev/null || true
+			say 'there was none before, so it was taken away again: see journalctl -u edgegauge'
+		elif turn_to before && healthy "$undo"; then
 			say 'the version from before is running again'
 		else
 			say 'the version from before does not answer either: see journalctl -u edgegauge'
@@ -174,8 +180,7 @@ open_bundle() {
 	done
 	head -c "$most_bytes" <"$1/bundle.tar" >"$state/staging/bundle.tar"
 	head -c 65536 <"$1/bundle.tar.sig" >"$state/staging/bundle.tar.sig"
-	ssh-keygen -Y verify -f "$state/signers" -I "$name" -n "$name" \
-		-s "$state/staging/bundle.tar.sig" <"$state/staging/bundle.tar" >/dev/null 2>&1 ||
+	signed_by "$state/signers" ||
 		die "the bundle is not signed by a key in $state/signers: nothing was changed"
 	mkdir "$state/staging/new"
 	tar -xf "$state/staging/bundle.tar" -C "$state/staging/new"
@@ -185,6 +190,19 @@ open_bundle() {
 remember() {
 	echo "$published" >"$state/staging/newest"
 	put "$state/staging/newest" 644 "$state/newest"
+}
+
+# The keys accepted from now on, when the bundle brings them: only if its own is one of them.
+take_signers() {
+	[ -f "$state/staging/new/signers" ] || return 0
+	cp "$state/staging/new/signers" "$state/staging/signers"
+	signed_by "$state/staging/signers" || die 'the keys in the bundle do not have the one that signed it: they were not taken'
+	put "$state/staging/signers" 644 "$state/signers"
+}
+
+signed_by() {
+	ssh-keygen -Y verify -f "$1" -I "$name" -n "$name" \
+		-s "$state/staging/bundle.tar.sig" <"$state/staging/bundle.tar" >/dev/null 2>&1
 }
 
 install_bundle() {
@@ -197,7 +215,7 @@ install_bundle() {
 		die 'a newer version was installed here before: nothing was changed (to go back: edgegauge-update back)'
 	commit=$(value commit "$new/release")
 	if cmp -s "$new/release" "$state/release"; then
-		[ "${DRY_RUN:-}" = 1 ] || remember
+		[ "${DRY_RUN:-}" = 1 ] || { remember && take_signers; }
 		say "already at $commit"
 		return
 	fi
@@ -214,6 +232,7 @@ install_bundle() {
 	[ "${DRY_RUN:-}" != 1 ] || return 0
 	remember
 	put "$new/edgegauge-update" 755 "$state/edgegauge-update"
+	take_signers
 	say "$(value channel "$state/release") $commit is running"
 }
 

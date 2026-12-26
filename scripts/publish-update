@@ -30,6 +30,7 @@ need_key() {
 	[ -f "$key" ] || die "$key is missing: see docs/UPDATE.md"
 	! ssh-keygen -y -P '' -f "$key" >/dev/null 2>&1 ||
 		die "$key has no passphrase: give it one with ssh-keygen -p -f $key"
+	grep -qF "$(cut -d' ' -f2 "$key.pub")" "$home/signers" || die "$home/signers does not have $key.pub"
 }
 
 fetch() {
@@ -106,6 +107,11 @@ collect() {
 	if [ "${BUILD_HERE:-}" = 1 ]; then build_here; else download; fi
 	sha256sum "$work"/bundle.new/edgegauge-* | sed 's#  .*/#  #'
 	cp "$source/packaging/edgegauge.service" "$source/packaging/$name" "$work/bundle.new/"
+	# For a first installation; the updater does not touch these.
+	cp "$source/packaging/sysusers.d/edgegauge.conf" "$work/bundle.new/sysusers.conf"
+	cp "$source/packaging/tmpfiles.d/edgegauge.conf" "$work/bundle.new/tmpfiles.conf"
+	cp "$source/config/edgegauge.example.toml" "$work/bundle.new/config.toml"
+	cp "$home/signers" "$work/bundle.new/signers"
 	printf 'published=%s\nchannel=%s\ncommit=%s\n' "$(date +%s)" "$channel" "$commit" >"$work/bundle.new/release"
 }
 
