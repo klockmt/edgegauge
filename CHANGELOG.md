@@ -5,10 +5,26 @@ All notable changes to this project are written here, in the form of
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-26
+
+The page tells laptops and desktops from servers.
+
 ### Added
 
 - A machine is also told to be a laptop or a desktop, by its firmware or by `kind` in the configuration. A hub
   from before does not read these two: update it as well.
+
+### Tested
+
+- A laptop is told to be one; the other kinds with made-up firmware.
+- With v0.1.0-beta.2: installing from GitHub, updating, the hub, a restart and removing on a clean ARM64
+  Debian 13; the service attacked at full load on Alpine and Oracle Linux; and the address filter, SELinux,
+  a wrong clock and a restart in an Oracle Linux 10 virtual machine.
+
+### Known issues
+
+- An ARM64 virtual machine whose firmware says desktop is shown as one: set `kind = "server"`.
+- The other ones of v0.1.0-beta.2.
 
 ## [0.1.0-beta.2] - 2026-12-26
 
