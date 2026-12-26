@@ -22,7 +22,7 @@ use crate::api::{
     SAMPLE_INTERVAL_S, Status,
 };
 use crate::collect::Reading;
-use crate::config::{HistorySettings, HubMachine, MAX_HISTORY_BYTES};
+use crate::config::{HistorySettings, HubMachine};
 use crate::history::{History, Sample};
 use crate::log;
 use crate::query::HistoryQuery;
@@ -83,12 +83,13 @@ fn parse<T: DeserializeOwned>(body: &[u8]) -> io::Result<T> {
 impl Remote {
     /// `dir` is the hub's own history directory: each machine has one of its own under it.
     pub fn new(machine: &HubMachine, dir: &Path) -> Remote {
-        Remote::asking(&machine.id, Box::new(Http(machine.address)), dir)
+        let agent = Box::new(Http(machine.address));
+        Remote::asking(&machine.id, agent, machine.limit_bytes, dir)
     }
 
-    fn asking(id: &str, agent: Box<dyn Fetch>, dir: &Path) -> Remote {
+    fn asking(id: &str, agent: Box<dyn Fetch>, limit_bytes: u64, dir: &Path) -> Remote {
         let settings = HistorySettings {
-            limit_bytes: MAX_HISTORY_BYTES,
+            limit_bytes,
             dir: dir.join("machines").join(id),
         };
         let history = History::open(&settings)

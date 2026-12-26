@@ -210,6 +210,30 @@ refuses() {
 	runs one
 }
 
+# A spare key reaches the devices this way; keys that would shut the owner out do not.
+takes_the_keys() {
+	machine
+	bundle 100 one
+	sign_with "$work/key.pub" "$work/other.pub"
+	updater 0 install "$work/in"
+	bundle 200 two "$work/other"
+	updater 0 install "$work/in"
+	runs two
+	bundle 300 three
+	sign_with "$work/other.pub"
+	updater 1 install "$work/in"
+	logged 'they were not taken'
+	[ "$(wc -l <"$state/signers")" = 2 ] || die 'the keys changed'
+}
+
+# sign_with <public key...>: the last bundle again, bringing these.
+sign_with() {
+	sed 's/^/edgegauge-update namespaces="edgegauge-update" /' "$@" >"$work/files/signers"
+	rm "$work/in/"*
+	tar -C "$work/files" -cf "$work/in/bundle.tar" .
+	ssh-keygen -q -Y sign -f "$work/key" -n edgegauge-update "$work/in/bundle.tar" 2>/dev/null
+}
+
 no_two_at_once() {
 	machine
 	bundle 100 one
@@ -223,9 +247,10 @@ no_two_at_once() {
 
 # A repository with a build that only writes a word; it is its own origin.
 repository() {
-	mkdir -p "$1/scripts" "$1/packaging"
+	mkdir -p "$1/scripts" "$1/config"
+	cp -R "$here/packaging" "$1/"
+	cp "$here/config/edgegauge.example.toml" "$1/config/"
 	cp "$here/scripts/publish-update" "$1/scripts/"
-	cp "$here/packaging/"edgegauge{-update,.service} "$1/packaging/"
 	cat >"$1/scripts/build-release" <<'B'
 #!/bin/sh
 mkdir -p "$CARGO_TARGET_DIR/$1-unknown-linux-musl/release"
@@ -301,7 +326,9 @@ publishes() {
 	logged 'has no passphrase'
 	ssh-keygen -q -p -P '' -N secret -f "$mine/key" >/dev/null
 	fake askpass 'echo secret'
-	echo "edgegauge-update $(cat "$mine/key.pub")" >"$state/signers"
+	publish 1 beta here
+	logged 'does not have'
+	echo "edgegauge-update $(cat "$mine/key.pub")" | tee "$state/signers" >"$mine/signers"
 	publish 1 main here
 	logged 'origin has no branch main'
 	publish 1 beta -oProxyCommand=x
@@ -322,6 +349,7 @@ publishes() {
 	! grep -q 'built by GitHub' "$work/log" || die 'the signed bundle was not used again'
 	rm "$mine/key" "$mine/key.pub"
 	ssh-keygen -q -t ed25519 -N secret -C '' -f "$mine/key"
+	echo "edgegauge-update $(cat "$mine/key.pub")" >"$mine/signers"
 	publish 1 beta phone
 	grep -q 'built by GitHub' "$work/log" || die 'the signature of the old key was used'
 	rm -r "$XDG_CACHE_HOME"
@@ -345,6 +373,7 @@ for words in 'sh' 'busybox sh'; do
 	full_after_the_change
 	remembers_the_newest
 	no_two_at_once
+	takes_the_keys
 done
 publishes
 echo 'test-update: ok'

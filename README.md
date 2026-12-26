@@ -4,8 +4,18 @@ Read-only monitoring for edge servers, starting with a phone and a cloud ARM VM,
 
 Status: v0.1 is being built. Reading the machine, the history, the page and plugins work, and the sandboxed service
 runs on a phone used as a server, on a cloud ARM VM and on a PC. Nothing is released yet.
-To build and run it see [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md), to install it [`docs/INSTALL.md`](docs/INSTALL.md).
-The decisions are in [`docs/DESIGN.md`](docs/DESIGN.md).
+To build and run it see [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). The decisions are in [`docs/DESIGN.md`](docs/DESIGN.md).
+
+## Install
+
+On Linux with systemd, and Tailscale connected:
+
+```sh
+curl -fsSL https://github.com/klockmt/edgegauge/releases/latest/download/install.sh | sudo sh
+```
+
+It works from the first release on. Options, the hub that shows all your machines, and how to remove it:
+[`docs/INSTALL.md`](docs/INSTALL.md).
 
 ## What it will be
 
@@ -45,8 +55,8 @@ To go back by hand, on the device as root:
 /var/lib/edgegauge-update/edgegauge-update back
 ```
 
-Set-up of the master and the devices: [`docs/UPDATE.md`](docs/UPDATE.md). A single machine, by hand:
-[`docs/INSTALL.md`](docs/INSTALL.md#update).
+Set-up of the master and the devices: [`docs/UPDATE.md`](docs/UPDATE.md). A single machine needs only
+`sudo edgegauge update`.
 
 ## License
 

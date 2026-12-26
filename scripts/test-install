@@ -1,0 +1,370 @@
+#!/usr/bin/env bash
+# Tests install.sh and packaging/hub.sh with real signatures on two made-up machines under a
+# temporary directory: systemctl, curl, tailscale, ssh, sudo and the firewalls are fakes.
+# scripts/test-install-systems does it for real, in containers.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+[ "$(id -u)" != 0 ] || { echo 'test-install: not as root' >&2 && exit 1; }
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export PATH=$work/fakes:$PATH WORK=$work
+arch=$(uname -m)
+
+die() {
+	echo "test-install: $1" >&2
+	[ ! -s "$work/log" ] || sed 's/^/  /' "$work/log" >&2
+	exit 1
+}
+
+fake() {
+	printf '#!/bin/sh\n%s\n' "$2" >"$work/fakes/$1"
+	chmod +x "$work/fakes/$1"
+}
+
+# A machine is a directory $WORK/<name>; its address and name are in "who". The agent runs when
+# the file "running" is there, and does not start with a configuration that says "broken".
+# shellcheck disable=SC2016 # the fakes expand these
+fakes() {
+	mkdir -p "$work/fakes"
+	fake systemctl '
+r=$EDGEGAUGE_ROOT
+echo "$*" >>"$r/systemctl"
+case $1 in
+reset-failed) rm -f "$r/starts" ;;
+restart | start)
+	rm -f "$r/running"
+	echo >>"$r/starts"
+	[ "$(wc -l <"$r/starts")" -le 5 ] || exit 1
+	[ -e "$r/usr/local/bin/edgegauge" ] || exit 5
+	mkdir -p "$r/proc/7"
+	cp "$r/usr/local/bin/edgegauge" "$r/proc/7/exe"
+	cat "$r"/etc/edgegauge/*.toml | grep -q broken || touch "$r/running" ;;
+stop) rm -f "$r/running" ;;
+disable) rm -f "$r/running" ;;
+show) echo 7 ;;
+cat) [ "$2" = sshd.service ] ;;
+esac'
+	# The API of the machine that has the address, and the releases of GitHub.
+	fake curl '
+out=
+while [ $# -gt 1 ]; do [ "$1" != -o ] || out=$2; shift; done
+case $1 in
+https://api.github.com/*) echo "[{\"tag_name\": \"$(cat "$WORK/newest")\"}]" >"$out"; exit ;;
+https://github.com/*) echo "$1" >>"$WORK/asked"; cp "$WORK/in/${1##*/}" "$out"; exit ;;
+esac
+at=${1#http://}; at=${at%%:*}
+for who in "$WORK"/*/who; do
+	r=${who%/who}
+	grep -q "^$at " "$who" && [ -e "$r/running" ] && ! grep -q broken "$r/proc/7/exe" || continue
+	case $1 in
+	*/status) echo "{\"schema\":\"edgegauge.status/v1\"}" ;;
+	*/machines)
+		printf "{\"machines\":[{\"id\":null,\"name\":\"x\"}"
+		sed -n "s/^\([a-z0-9-]*\) = .*/,{\"id\":\"\1\",\"name\":\"\1\",\"kind\":\"server\",\"state\":\"ok\",\"age_s\":3}/p" "$r/etc/edgegauge/hub.toml" 2>/dev/null
+		echo "]}" ;;
+	esac
+	exit 0
+done
+exit 7'
+	fake tailscale '
+own=$(cat "$EDGEGAUGE_ROOT/who")
+case "$*" in
+"ip -4") echo "${own% *}" ;;
+"ip -4 "*) sed -n "s/ $3\$//p" "$WORK"/*/who | grep . ;;
+"status --peers=false") echo "$own me@ linux -" ;;
+status) echo "$own me@ linux -"; for who in "$WORK"/*/who; do echo "$(cat "$who") me@ linux idle"; done
+	echo "100.64.0.99 gone me@ linux offline" ;;
+esac'
+	fake sleep ':'
+	fake systemd-sysusers ':'
+	fake systemd-tmpfiles ':'
+	fake sudo 'exec "$@"'
+	fake chown ':'
+	# There, another machine is the root directory.
+	fake ssh '
+[ "$1" != -t ] || shift
+echo "$1" >>"$WORK/sshed"
+[ ! -e "$WORK/$1/away" ] || exit 255
+command=$(echo "$2" | sed "s#$EDGEGAUGE_ROOT/#$WORK/$1/#g")
+EDGEGAUGE_ROOT=$WORK/$1 exec sh -c "$command"'
+	fake firewall-cmd '
+[ -e "$EDGEGAUGE_ROOT/firewalld" ] || exit 252
+case $* in *--get-zone-of*) exit 2 ;; *--get-default-zone*) echo public ;; *rich-rule*) echo "$*" >>"$EDGEGAUGE_ROOT/firewalld" ;; esac'
+	fake ufw '
+[ -e "$EDGEGAUGE_ROOT/ufw" ] || exit 1
+[ "$1" != status ] || { echo "Status: active"; exit; }
+echo "$*" >>"$EDGEGAUGE_ROOT/ufw"'
+	fake nft '[ ! -e "$EDGEGAUGE_ROOT/nft" ] || echo "type filter hook input priority filter; policy drop;"'
+}
+
+# machine <name> <address>: with systemd and Tailscale, and no edgegauge.
+machine() {
+	rm -rf "${work:?}/$1"
+	mkdir -p "$work/$1"/{run/systemd/system,sys/class/net/tailscale0,etc/systemd/system,usr/bin,usr/local/bin,var/lib/edgegauge}
+	echo "$2 $1" >"$work/$1/who"
+}
+
+at() { export EDGEGAUGE_ROOT=$work/$1 && root=$work/$1; }
+
+# bundle <published> <what the binary says> [key]: as scripts/publish-update makes it.
+bundle() {
+	rm -rf "$work/in" "$work/files"
+	mkdir "$work/in" "$work/files"
+	# The program is this text, so that a machine reached by ssh has its commands too.
+	{ echo "#!/bin/sh" && echo "# $2" && cat "$work/program"; } >"$work/files/edgegauge-$arch"
+	cp "$here/packaging/edgegauge.service" "$here/packaging/edgegauge-update" "$work/files/"
+	cp "$here/packaging/sysusers.d/edgegauge.conf" "$work/files/sysusers.conf"
+	cp "$here/packaging/tmpfiles.d/edgegauge.conf" "$work/files/tmpfiles.conf"
+	cp "$here/config/edgegauge.example.toml" "$work/files/config.toml"
+	echo "$signers" >"$work/files/signers"
+	printf 'published=%s\nchannel=beta\ncommit=%s\n' "$1" "$2" >"$work/files/release"
+	tar -C "$work/files" -cf "$work/in/bundle.tar" .
+	ssh-keygen -q -Y sign -f "${3:-$work/key}" -n edgegauge-update "$work/in/bundle.tar" 2>/dev/null
+}
+
+# edgegauge <wanted exit status> <arguments>
+edgegauge() {
+	local wanted=$1 status=0
+	shift
+	sh "$work/program" "$@" >"$work/log" 2>&1 <<<"${answer-}" || status=$?
+	[ "$status" = "$wanted" ] || die "$*: exit $status, wanted $wanted"
+}
+
+logged() { grep -qF -e "$1" "$work/log" || die "not said: $1"; }
+has() { grep -qF -e "$2" "$root/$1" || die "$1 lacks: $2"; }
+lacks() { ! grep -qF -e "$2" "$root/$1" || die "$1 has: $2"; }
+
+installs() {
+	machine pc 100.64.0.1
+	at pc
+	bundle 100 one
+	rm -f "$work/asked"
+	edgegauge 0
+	logged 'ready: http://pc:8470'
+	[ "$(head -n 1 "$work/asked")" = https://github.com/klockmt/edgegauge/releases/latest/download/bundle.tar ] || die 'not from the latest release'
+	has etc/edgegauge/config.toml 'essential = ["sshd.service", "tailscaled.service"]'
+	has systemctl 'enable -q edgegauge'
+	[ -f "$root/etc/sysusers.d/edgegauge.conf" ] && [ -f "$root/etc/tmpfiles.d/edgegauge.conf" ] || die 'the user or the directories are missing'
+	echo '# mine' >>"$root/etc/edgegauge/config.toml"
+	edgegauge 0 setup --cache 500MB
+	logged 'already installed'
+	has etc/edgegauge/config.toml 'limit_bytes = 500000000'
+	has etc/edgegauge/config.toml '# mine'
+	[ "$(grep -c '^limit_bytes' "$root/etc/edgegauge/config.toml")" = 1 ] || die 'two limits'
+	printf '[server]\nport = 9000\n' >"$root/etc/edgegauge/config.toml"
+	edgegauge 0 setup --cache 2MB
+	[ "$(cat "$root/etc/edgegauge/config.toml")" = $'[server]\nport = 9000\n\n[history]\nlimit_bytes = 2000000' ] || die 'no section was added'
+	for size in 5GB 0GB 500 1TB '' 1.5GB 100000000000000000000MB; do
+		edgegauge 1 setup --cache "$size"
+		logged 'expected from 1MB to 1GB'
+	done
+	edgegauge 1 setup --port 1
+}
+
+# Nothing of an installation that did not work may run; the next try works.
+fails_cleanly() {
+	machine pc 100.64.0.1
+	at pc
+	bundle 100 one "$work/other"
+	edgegauge 1
+	logged 'nothing was changed'
+	[ ! -e "$root/etc/edgegauge" ] || die 'an unsigned version left something'
+	bundle 100 broken
+	edgegauge 1
+	logged 'it was taken away again'
+	logged 'nothing was installed'
+	[ ! -e "$root/usr/local/bin/edgegauge" ] && [ ! -e "$root/etc/systemd/system/edgegauge.service" ] || die 'the broken one is still there'
+	bundle 100 one
+	DRY_RUN=1 edgegauge 0
+	[ ! -e "$root/usr/local/bin/edgegauge" ] || die 'DRY_RUN=1 installed it'
+	edgegauge 0 setup --from "$work/in"
+	rm -r "$root/run/systemd"
+	edgegauge 1
+	logged 'does not run systemd'
+	head -c 9000 "$here/install.sh" | sh >"$work/log" 2>&1 || true
+	[ ! -s "$work/log" ] || grep -q 'yntax error\|nexpected\|nterminated' "$work/log" || die 'half of the script did something'
+}
+
+updates() {
+	machine pc 100.64.0.1
+	at pc
+	bundle 100 one
+	edgegauge 0
+	bundle 200 two
+	echo v0.2.0-beta.1 >"$work/newest"
+	edgegauge 0 update --beta
+	grep -q '^# two' "$root/usr/local/bin/edgegauge" || die 'the new version is not there'
+	[[ $(tail -n 1 "$work/asked") == */download/v0.2.0-beta.1/* ]] || die 'not from the pre-release'
+	[ "$(cat "$root/var/lib/edgegauge-update/channel")" = beta ] || die 'the channel was forgotten'
+	echo '../../evil' >"$work/newest"
+	edgegauge 1 update
+	bundle 150 older
+	edgegauge 0 update --stable
+	logged 'is newer than the last stable version'
+	grep -q '^# two' "$root/usr/local/bin/edgegauge" || die 'it went back to an older version'
+	bundle 300 broken
+	edgegauge 1 update
+	logged 'the version from before is running again'
+}
+
+firewalls() {
+	machine pc 100.64.0.1
+	at pc
+	bundle 100 one
+	touch "$root/firewalld"
+	edgegauge 0
+	[ "$(grep -c -- '--zone=public --add-rich-rule=rule family="ipv[46]" source address="[0-9a-f.:]*/[0-9]*" port port="8470"' "$root/firewalld")" = 4 ] ||
+		die 'firewalld has no four rules'
+	: >"$root/firewalld"
+	edgegauge 0 remove
+	[ "$(grep -c -- --remove-rich-rule "$root/firewalld")" = 4 ] || die 'the rules stayed'
+	rm "$root/firewalld"
+	touch "$root/ufw"
+	edgegauge 0
+	has ufw 'allow in on tailscale0 to any port 8470 proto tcp'
+	edgegauge 0 remove
+	has ufw 'delete allow in on tailscale0 to any port 8470 proto tcp'
+	rm "$root/ufw"
+	touch "$root/nft"
+	edgegauge 0
+	logged 'iifname "tailscale0" tcp dport 8470 accept'
+}
+
+removes() {
+	machine pc 100.64.0.1
+	at pc
+	bundle 100 one
+	edgegauge 0
+	echo figures >"$root/var/lib/edgegauge/s1"
+	edgegauge 0 remove
+	[ -z "$(find "$root/etc/systemd" "$root/usr/local/bin" "$root/etc/sysusers.d" "$root/var/lib/edgegauge-update" -type f 2>/dev/null)" ] || die 'files were left'
+	has var/lib/edgegauge/s1 figures
+	[ -f "$root/etc/edgegauge/config.toml" ] || die 'the configuration is gone'
+	edgegauge 0
+	edgegauge 0 remove --all
+	[ ! -e "$root/var/lib/edgegauge" ] && [ ! -e "$root/etc/edgegauge" ] || die 'something was kept'
+	edgegauge 1 remove
+}
+
+# Three machines with edgegauge: pc, server and phone.
+tailnet() {
+	bundle 100 one
+	local n=0
+	for name in pc server phone; do
+		n=$((n + 1))
+		machine "$name" "100.64.0.$n"
+		at "$name"
+		edgegauge 0
+	done
+}
+
+follows() {
+	tailnet
+	at server
+	edgegauge 1 device add phone
+	logged 'is not the hub'
+	edgegauge 0 hub
+	edgegauge 0 device add phone --cache 500MB
+	has etc/edgegauge/hub.toml 'phone = { address = "100.64.0.3:8470", limit_bytes = 500000000 }'
+	answer=2 edgegauge 1 device add
+	logged 'not in the list'
+	answer=1 edgegauge 0 device add
+	logged 'pc is followed'
+	edgegauge 0 device add phone
+	has etc/edgegauge/hub.toml 'phone = { address = "100.64.0.3:8470", limit_bytes = 1000000000 }'
+	for size in 1 2 3 4 5 6; do edgegauge 0 device add phone --cache "${size}00MB"; done
+	edgegauge 0 device add phone
+	edgegauge 0 device list
+	logged 'phone  100.64.0.3  1000 MB  ok, 3 s ago'
+	edgegauge 1 device add server
+	logged 'is this machine'
+	edgegauge 1 device add nobody
+	logged 'not a machine of your tailnet'
+	edgegauge 1 device add '../x'
+	edgegauge 0 device remove pc
+	lacks etc/edgegauge/hub.toml pc
+	edgegauge 1 device remove pc
+	edgegauge 1 device rename pc
+	printf '[hub.machines]\nold = "100.64.0.8"\n' >>"$root/etc/edgegauge/config.toml"
+	edgegauge 1 device add pc
+	logged 'move the lines'
+}
+
+stops_at_five() {
+	tailnet
+	at server
+	edgegauge 0 hub
+	for n in 1 2 3 4; do echo "m$n = \"100.64.1.$n\"" >>"$root/etc/edgegauge/hub.toml"; done
+	edgegauge 0 device add phone
+	edgegauge 1 device add pc --cache 1MB
+	logged 'more than 5 GB'
+	edgegauge 0 device add phone --cache 999MB
+	edgegauge 0 device add pc --cache 1MB
+}
+
+# The list from before comes back when edgegauge does not start with the new one.
+keeps_a_working_list() {
+	tailnet
+	at server
+	edgegauge 0 hub
+	edgegauge 0 device add phone
+	cp "$work/fakes/systemctl" "$work/systemctl"
+	# shellcheck disable=SC2016
+	fake systemctl '
+rm -f "$EDGEGAUGE_ROOT/running"
+grep -q pc "$EDGEGAUGE_ROOT/etc/edgegauge/hub.toml" || touch "$EDGEGAUGE_ROOT/running"'
+	edgegauge 1 device add pc
+	logged 'the one from before is back'
+	mv "$work/systemctl" "$work/fakes/systemctl"
+	has etc/edgegauge/hub.toml phone
+	lacks etc/edgegauge/hub.toml pc
+	[ -e "$root/running" ] || die 'the agent stayed off'
+}
+
+moves() {
+	tailnet
+	at pc
+	edgegauge 0 hub server
+	at server
+	[ -f "$root/etc/edgegauge/hub.toml" ] || die 'server is not the hub'
+	edgegauge 0 device add phone --cache 300MB
+	edgegauge 0 device add pc --cache 200MB
+	mkdir -p "$root/var/lib/edgegauge/machines/"{phone,pc}
+	echo old >"$root/var/lib/edgegauge/machines/phone/s1"
+	at pc
+	edgegauge 0 hub server
+	logged 'the hub already'
+	touch "$work/phone/away"
+	edgegauge 1 hub phone
+	logged 'does not answer by ssh'
+	[ -f "$work/server/etc/edgegauge/hub.toml" ] || die 'the hub was lost'
+	rm "$work/phone/away"
+	edgegauge 0 hub pc
+	has etc/edgegauge/hub.toml 'phone = { address = "100.64.0.3:8470", limit_bytes = 300000000 }'
+	has etc/edgegauge/hub.toml 'server = { address = "100.64.0.2:8470", limit_bytes = 200000000 }'
+	lacks etc/edgegauge/hub.toml 'pc ='
+	has var/lib/edgegauge/machines/phone/s1 old
+	[ -e "$root/running" ] || die 'the new hub does not run'
+	at server
+	[ ! -e "$root/etc/edgegauge/hub.toml" ] && [ -e "$root/running" ] || die 'server is still a hub, or off'
+	has var/lib/edgegauge/machines/phone/s1 old
+	[ -z "$(find /var/tmp -maxdepth 1 -name 'edgegauge-hub.*' -user "$(id -un)" -newer "$work/key")" ] || die 'a copy was left in /var/tmp'
+	edgegauge 1 hub --off
+	edgegauge 0 hub
+	logged 'pc is a hub too'
+	edgegauge 1 hub '-oProxyCommand=x'
+	edgegauge 1 hub 'a;b'
+}
+
+for name in key other; do ssh-keygen -q -t ed25519 -N '' -C '' -f "$work/$name"; done
+signers="edgegauge-update namespaces=\"edgegauge-update\" $(cat "$work/key.pub")"
+# The same text the program holds, with the key of the test.
+cat "$here/packaging/hub.sh" "$here/install.sh" | awk -v keys="signers='${signers//\"/\\\"}'" '
+	/^signers=/ { print keys; skip = 1; next }
+	skip { skip = 0; next }
+	{ print }' >"$work/program"
+fakes
+for test in installs fails_cleanly updates firewalls removes follows stops_at_five keeps_a_working_list moves; do
+	"$test"
+done
+echo 'test-install: ok'

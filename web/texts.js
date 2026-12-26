@@ -110,6 +110,7 @@ const en = {
 	historyFailed: 'The history could not be read.',
 
 	cores: 'Cores',
+	noFrequency: 'This machine does not report the frequency of its cores.',
 	partitions: 'Partitions',
 	partitionsLoading: 'Reading the partitions.',
 	partitionsFailed: 'The partitions could not be read. Trying again.',
@@ -265,6 +266,7 @@ const ptBR = {
 	historyFailed: 'Não foi possível ler o histórico.',
 
 	cores: 'Núcleos',
+	noFrequency: 'Esta máquina não informa a frequência dos núcleos.',
 	partitions: 'Partições',
 	partitionsLoading: 'Lendo as partições.',
 	partitionsFailed: 'Não foi possível ler as partições. Tentando de novo.',

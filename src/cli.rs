@@ -13,6 +13,22 @@ edgegauge: read-only monitoring agent
                               addresses of tailscale0; the port is in the config
       --demo <dir>            answer from the fixtures in <dir> instead of the machine
       --demo-state <name>     which status-<name>.json the demo shows (default: ok)
+
+On a machine with systemd and Tailscale, as root (DRY_RUN=1 only shows what would be done):
+  edgegauge setup [--cache <size>] [--beta | --stable] [--from <dir>]
+                              install it, or adjust what is installed; <size> is the most the
+                              history takes, from 1MB to 1GB (default)
+  edgegauge update [--beta | --stable]
+                              get the newest version; goes back by itself if it does not work
+  edgegauge remove [--all]    uninstall it; --all deletes the history and the configuration too
+  edgegauge hub [--off]       make this machine the hub, or not the hub any more
+  edgegauge hub <machine>     without root: choose another machine as the hub, over ssh; it takes
+                              the list and the copies of the one before
+  edgegauge device add [<machine>] [--cache <size>]
+                              on the hub: follow a machine; without a name, choose from a list
+  edgegauge device remove <machine>
+  edgegauge device list
+
   edgegauge schema <dir>      write the JSON Schemas into <dir>
   edgegauge version
   edgegauge help              this text, also after any command as --help or -h
@@ -22,6 +38,8 @@ edgegauge: read-only monitoring agent
 pub enum Command {
     Serve(ServeOptions),
     Schema(PathBuf),
+    /// The words for `install.sh`, which reads them itself.
+    Manage(Vec<String>),
     Version,
     Help,
 }
@@ -69,10 +87,14 @@ pub fn parse(args: &[String]) -> Result<Command, UsageError> {
     match words.as_slice() {
         ["serve", flags @ ..] => serve(flags).map(Command::Serve),
         ["schema", dir] => Ok(Command::Schema(PathBuf::from(dir))),
+        ["schema", ..] => Err(UsageError("schema: expected `schema <dir>`".to_owned())),
+        ["setup" | "update" | "remove" | "hub" | "device", ..] => {
+            Ok(Command::Manage(args.to_vec()))
+        }
         ["version" | "--version" | "-V"] => Ok(Command::Version),
         [] | ["help"] => Ok(Command::Help),
         _ => Err(UsageError(format!(
-            "arguments {words:?}: expected `serve`, `schema <dir>`, `version` or `help`"
+            "arguments {words:?}: expected a command that `edgegauge help` lists"
         ))),
     }
 }
@@ -157,6 +179,9 @@ mod tests {
         assert_eq!(read("schema out"), Ok(Command::Schema("out".into())));
         assert_eq!(read("--version"), Ok(Command::Version));
         assert_eq!(read(""), Ok(Command::Help));
+        let words = ["device", "add", "phone", "--cache", "500MB"].map(str::to_owned);
+        let manage = Command::Manage(words.to_vec());
+        assert_eq!(read("device add phone --cache 500MB"), Ok(manage));
     }
 
     #[test]

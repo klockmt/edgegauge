@@ -1,7 +1,7 @@
 # Update your devices from one of them
 
 GitHub builds and tests every push. One machine of yours, the master, takes what it built from `beta`
-or `main`, signs it and puts it on each of your devices over the tailnet. For a single machine, [`INSTALL.md`](INSTALL.md#update) is enough.
+or `main`, signs it and puts it on each of your devices over the tailnet. For a single machine, `sudo edgegauge update` is enough ([`INSTALL.md`](INSTALL.md#commands)).
 
 ```sh
 scripts/publish-update beta             # every device in the list
@@ -86,8 +86,8 @@ somewhere safe, and never on a device. Without it, make a new one and repeat the
 
 ## Set up a device
 
-edgegauge must be installed and running there already ([`INSTALL.md`](INSTALL.md)). It needs
-`ssh-keygen`, `flock` and `curl`. Copy `packaging/edgegauge-update` and the master's `signers` to it
+One installed with `install.sh` is ready, if the key is edgegauge's. With a key of your own, or edgegauge
+installed by hand, it needs `ssh-keygen`, `flock` and `curl`. Copy `packaging/edgegauge-update` and the master's `signers` to it
 and, as root:
 
 ```sh
@@ -96,4 +96,5 @@ install -m 755 edgegauge-update /var/lib/edgegauge-update/edgegauge-update
 install -m 644 signers /var/lib/edgegauge-update/signers
 ```
 
-From then on the updater updates itself too.
+From then on the updater updates itself too, and the keys: a bundle brings the master's `signers`,
+taken only if the key that signed it is one of them. That is how a spare key gets to the devices.

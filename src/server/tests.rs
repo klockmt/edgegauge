@@ -53,6 +53,7 @@ fn silent_machine() -> Remote {
     let machine = HubMachine {
         id: "phone".to_owned(),
         address: "127.0.0.1:1".parse().unwrap(),
+        limit_bytes: 1_000_000,
     };
     Remote::new(&machine, Path::new("/dev/null"))
 }

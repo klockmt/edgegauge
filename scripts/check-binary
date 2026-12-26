@@ -13,7 +13,11 @@ status=0
 for secret in "$@"; do
 	[ -n "$secret" ] || continue
 	# The text itself is private: only how often it shows is said.
-	found=$(grep -ciF -e "$secret" <<<"$text") || continue
+	# A user name can be a part of the repository's public name, which install.sh has.
+	whole=-w
+	[[ $secret != */* ]] || whole=
+	# shellcheck disable=SC2086 # no argument when empty
+	found=$(grep -ciF $whole -e "$secret" <<<"$text") || continue
 	echo "check-binary: $file holds one of the private texts, on $found line(s)" >&2
 	status=1
 done

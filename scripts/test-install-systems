@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# Installs edgegauge with install.sh on clean systems, in rootless podman containers with systemd:
+# again, with another limit, a hub, a broken version, and the removal. Not part of scripts/check: it
+# needs podman and scripts/build-release x86_64 (or this machine's architecture) before it.
+#
+# Usage: scripts/test-install-systems [system]...   DRY_RUN=1 prints what would be run
+# A container has no address filter, SELinux or Tailscale; the network interface is a made-up one.
+# shellcheck disable=SC2016 # the container expands these
+set -euo pipefail
+cd "$(dirname "$0")/.."
+arch=$(uname -m)
+binary=target/$arch-unknown-linux-musl/release/edgegauge
+work=target/install
+failures=0
+
+run() {
+	if [ "${DRY_RUN:-}" = 1 ]; then echo "+ $*"; else "$@"; fi
+}
+
+# What each system needs for the test itself, and its firewall.
+packages() {
+	local apt='apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends'
+	case $1 in
+	arch) echo 'pacman -Syu --noconfirm --needed openssh iproute2 diffutils firewalld' ;;
+	debian12 | debian13 | ubuntu) echo "$apt systemd dbus openssh-server curl ca-certificates iproute2 ufw" ;;
+	fedora | oracle) echo 'dnf install -q -y systemd openssh-server openssh-clients iproute tar util-linux firewalld' ;;
+	esac
+}
+
+image() {
+	case $1 in
+	arch) echo archlinux:latest ;;
+	debian12) echo debian:12 ;;
+	debian13) echo debian:13 ;;
+	ubuntu) echo ubuntu:24.04 ;;
+	fedora) echo fedora:43 ;;
+	oracle) echo oraclelinux:10 ;;
+	*) echo "test-install-systems: \"$1\": expected arch, debian12, debian13, ubuntu, fedora or oracle" >&2 && exit 2 ;;
+	esac
+}
+
+# bundle <name> <binary> <published>
+bundle() {
+	local files=$work/files out=$work/$1
+	run rm -rf "$files"
+	run mkdir -p "$files" "$out"
+	run install -m 755 "$2" "$files/edgegauge-$arch"
+	run cp packaging/edgegauge.service packaging/edgegauge-update "$files/"
+	run cp packaging/sysusers.d/edgegauge.conf "$files/sysusers.conf"
+	run cp packaging/tmpfiles.d/edgegauge.conf "$files/tmpfiles.conf"
+	run cp config/edgegauge.example.toml "$files/config.toml"
+	[ "${DRY_RUN:-}" = 1 ] || {
+		echo "$signers" >"$files/signers"
+		printf 'published=%s\nchannel=beta\ncommit=%s\n' "$3" "$1" >"$files/release"
+	}
+	run tar --owner=0 --group=0 -C "$files" -cf "$out/bundle.tar" .
+	run ssh-keygen -q -Y sign -f "$work/key" -n edgegauge-update "$out/bundle.tar"
+}
+
+prepare() {
+	run rm -rf "$work"
+	run mkdir -p "$work"
+	run ssh-keygen -q -t ed25519 -N '' -C '' -f "$work/key"
+	signers="edgegauge-update $(cat "$work/key.pub" 2>/dev/null || true)"
+	bundle good "$binary" 100
+	bundle bad tests/service/silent-agent 200
+	run cp tests/install/tailscale "$work/"
+	[ "${DRY_RUN:-}" = 1 ] || awk -v keys="signers='$signers'" '
+		/^signers=/ { print keys; skip = 1; next }
+		skip { skip = 0; next }
+		{ print }' install.sh >"$work/install.sh"
+}
+
+x() { run podman exec "$box" sh -c "$1"; }
+
+# check <what> <command line in the container>
+check() {
+	if x "$2" >"$work/log" 2>&1; then
+		echo "  ok    $1"
+	else
+		echo "  FAIL  $1"
+		sed 's/^/        /' "$work/log"
+		failures=$((failures + 1))
+	fi
+}
+
+boot() {
+	run podman build -q -t "localhost/edgegauge-install-$1" - >/dev/null <<-FILE
+		FROM docker.io/library/$(image "$1")
+		RUN $(packages "$1")
+		RUN systemctl mask systemd-resolved.service systemd-networkd.service
+	FILE
+	box=edgegauge-install-$1
+	run podman rm -f -i -t 0 "$box" >/dev/null
+	run podman run -d --name "$box" --hostname box --network=none --privileged --systemd=always \
+		-v "$PWD/$work:/test:ro" "localhost/edgegauge-install-$1" /lib/systemd/systemd >/dev/null
+	x 'n=0; until systemctl is-system-running 2>/dev/null | grep -qE "running|degraded" || [ $n = 60 ]; do n=$((n + 1)); sleep 1; done
+		cp /test/tailscale /usr/bin/
+		ip link add tailscale0 type dummy && ip addr add 100.64.0.7/32 dev tailscale0 && ip link set tailscale0 up'
+}
+
+page='curl -sf http://100.64.0.7:8470/healthz'
+gauge=/usr/local/bin/edgegauge
+
+first_time() {
+	check 'a missing tool is said before anything changes' 'at=$(command -v cmp) && mv "$at" /tmp/cmp && ! sh -s -- --from /test/good </test/install.sh 2>/tmp/said
+		mv /tmp/cmp "$at"; grep "cmp is missing" /tmp/said && [ ! -e /var/lib/edgegauge-update ] && [ ! -e /etc/edgegauge ]'
+	check 'it installs with one command' 'sh -s -- --from /test/good </test/install.sh'
+	x "$gauge version; systemctl --version | head -n 1" | sed 's/^/        /'
+	check 'the page answers' "$page"
+	check 'it starts with the machine' 'systemctl is-enabled edgegauge'
+	check 'it runs as its own user, not root' '[ "$(stat -c %U /proc/$(systemctl show -p MainPID --value edgegauge))" = edgegauge ]'
+	check 'it sees the services and the clock' 'sleep 11; curl -sf http://100.64.0.7:8470/api/v1/status | grep -q "\"failed_services\":\["'
+	check 'the unit has nothing this systemd refuses' '! journalctl -u edgegauge | grep -v "ignoring: disconnected" | grep -iE "denied|refused|failed"'
+	check 'SSH and Tailscale are essential' 'grep -qE "^essential = \[\"sshd?.service\", \"tailscaled.service\"\]" /etc/edgegauge/config.toml'
+}
+
+again() {
+	check 'a second time changes nothing' "p=\$(systemctl show -p MainPID edgegauge); sh -s </test/install.sh && [ \"\$p\" = \"\$(systemctl show -p MainPID edgegauge)\" ]"
+	check 'the limit changes' "$gauge setup --cache 500MB && grep -qx 'limit_bytes = 500000000' /etc/edgegauge/config.toml && $page"
+	check 'a broken version goes back by itself' "! $gauge setup --from /test/bad && $page"
+}
+
+follows() {
+	check 'it becomes the hub' "$gauge hub && $page"
+	check 'a list it cannot start with comes back' "cp /etc/edgegauge/hub.toml /tmp/list && printf '[machines]\n\"a b\" = \"1.2.3.4\"\n' >/etc/edgegauge/hub.toml &&
+		systemctl restart edgegauge; sleep 1; ! $page; cp /tmp/list /etc/edgegauge/hub.toml; systemctl restart edgegauge; sleep 2; $page"
+	check 'the hub hands over and takes back' "mkdir -p /tmp/hand /var/lib/edgegauge/machines/other && echo figures >/var/lib/edgegauge/machines/other/kept &&
+		echo 'other = { address = \"100.64.0.8:8470\", limit_bytes = 1000000 }' >>/etc/edgegauge/hub.toml &&
+		$gauge hub --export /tmp/hand && $gauge hub --off && [ ! -e /etc/edgegauge/hub.toml ] &&
+		rm -r /var/lib/edgegauge/machines && $gauge hub --import /tmp/hand && $page &&
+		grep -q figures /var/lib/edgegauge/machines/other/kept && grep -q other /etc/edgegauge/hub.toml"
+	check 'the copies belong to the agent' '[ "$(stat -c %u /var/lib/edgegauge/)" = "$(stat -c %u /var/lib/edgegauge/machines/other/kept)" ]'
+	check 'device remove and list' "$gauge device remove other && $gauge device list"
+}
+
+firewall() {
+	case $1 in
+	debian* | ubuntu)
+		x 'ufw --force enable' >/dev/null 2>&1 || true
+		check 'ufw: the port opens' "$gauge setup && ufw status | grep -q '8470/tcp on tailscale0'"
+		;;
+	*)
+		x 'systemctl start firewalld' >/dev/null 2>&1 || true
+		check 'firewalld: the port opens, for the tailnet' "$gauge setup && firewall-cmd --list-rich-rules | grep -c 8470 | grep -qx 2 && firewall-cmd --permanent --list-rich-rules | grep -c 8470 | grep -qx 2"
+		check 'and once more is not an error' "$gauge setup"
+		;;
+	esac
+}
+
+goes_away() {
+	check 'it is removed, and the history stays' "$gauge remove && [ ! -e $gauge ] && ! systemctl cat edgegauge && ls /var/lib/edgegauge/*.egh"
+	case $1 in
+	debian* | ubuntu) check 'the port is closed' '! ufw status | grep 8470' ;;
+	*) check 'the port is closed' '! firewall-cmd --list-rich-rules | grep 8470 && ! firewall-cmd --permanent --list-rich-rules | grep 8470' ;;
+	esac
+	check 'it can come back' "sh -s -- --from /test/good </test/install.sh && $page"
+	check 'remove --all leaves nothing' "$gauge remove --all && [ -z \"\$(find / -xdev -iname '*edgegauge*' ! -path '/proc/*' ! -path '/test/*' ! -path '/var/log/*' 2>/dev/null)\" ] || { find / -xdev -iname '*edgegauge*'; false; }"
+}
+
+read_only_usr() {
+	x 'mount --bind /usr /usr && mount -o remount,bind,ro /usr'
+	check 'with a read-only /usr it goes to /var' "sh -s -- --from /test/good </test/install.sh && $page &&
+		[ ! -e $gauge ] && /var/lib/edgegauge-update/bin/edgegauge hub && $page"
+	check 'and is removed from there' '/var/lib/edgegauge-update/bin/edgegauge remove --all && [ ! -e /var/lib/edgegauge-update ]'
+}
+
+signers=
+systems=("$@")
+[ $# -gt 0 ] || systems=(arch debian12 debian13 ubuntu fedora oracle)
+for system in "${systems[@]}"; do image "$system" >/dev/null; done
+[ -f "$binary" ] || [ "${DRY_RUN:-}" = 1 ] || { echo "test-install-systems: $binary is missing: scripts/build-release $arch" >&2 && exit 1; }
+prepare
+for system in "${systems[@]}"; do
+	echo "== $system"
+	boot "$system"
+	first_time
+	again
+	follows
+	firewall "$system"
+	goes_away "$system"
+	read_only_usr
+	run podman rm -f -t 0 "$box" >/dev/null
+done
+[ "$failures" = 0 ] || { echo "test-install-systems: $failures failed" && exit 1; }
+echo 'test-install-systems: ok'

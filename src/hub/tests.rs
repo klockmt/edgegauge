@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 use crate::api::{HistoryInfo, Series, Time};
+use crate::config::MAX_HISTORY_BYTES;
 use crate::testing::TempDir;
 
 use super::fetch::Answer;
@@ -93,7 +94,12 @@ impl Hub {
         let start = Moment::now().unix_s();
         let agent = Arc::new(Agent::default());
         agent.since.store(start, Ordering::Relaxed);
-        let remote = Remote::asking("phone", Box::new(FakeAgent(agent.clone())), dir.path());
+        let remote = Remote::asking(
+            "phone",
+            Box::new(FakeAgent(agent.clone())),
+            MAX_HISTORY_BYTES,
+            dir.path(),
+        );
         Hub {
             agent,
             remote,
@@ -157,7 +163,12 @@ async fn goes_on_after_a_restart_from_where_it_was() {
     first.remote.flush().await;
     let (agent, start) = (first.agent.clone(), first.start);
     drop(first);
-    let remote = Remote::asking("phone", Box::new(FakeAgent(agent.clone())), dir.path());
+    let remote = Remote::asking(
+        "phone",
+        Box::new(FakeAgent(agent.clone())),
+        MAX_HISTORY_BYTES,
+        dir.path(),
+    );
     let hub = Hub {
         agent,
         remote,
