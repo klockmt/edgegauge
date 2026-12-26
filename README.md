@@ -3,7 +3,7 @@
 Read-only monitoring for edge servers, starting with a phone and a cloud ARM VM, over Tailscale.
 
 Status: v0.1 is being built. Reading the machine, the history, the page and plugins work, and the sandboxed service
-runs on a phone used as a server, on a cloud ARM VM and on a PC. Nothing is released yet.
+runs on a phone used as a server, on a cloud ARM VM and on a PC. There are only pre-releases so far.
 To build and run it see [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). The decisions are in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Install
@@ -11,10 +11,10 @@ To build and run it see [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). The decisi
 On Linux with systemd, and Tailscale connected:
 
 ```sh
-curl -fsSL https://github.com/klockmt/edgegauge/releases/latest/download/install.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/klockmt/edgegauge/beta/install.sh | sudo sh -s -- --beta
 ```
 
-It works from the first release on. Options, the hub that shows all your machines, and how to remove it:
+Options, the hub that shows all your machines, and how to remove it:
 [`docs/INSTALL.md`](docs/INSTALL.md).
 
 ## What it will be
