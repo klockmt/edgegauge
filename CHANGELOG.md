@@ -90,6 +90,7 @@ All notable changes to this project are written here, in the form of
   a shorter one.
 - Another period opens without a dark moment: the page asks for the other periods ahead, and keeps
   the charts it has until the new ones are there.
+- `scripts/build-release x86_64` builds the static binary for PCs and servers too.
 
 ### Security
 
