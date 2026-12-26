@@ -68,12 +68,16 @@ export function partitionsFold(model) {
 export function coresFold(model) {
 	const { words, format } = model.say;
 	const cores = model.status.cpu.cores;
+	// A virtual machine's kernel gives none: said once, not on every row.
+	const timed = cores?.some((c) => isNumber(c.frequency_mhz));
 	const row = (c) => [
 		words.t('coreNamed', { n: c.index }),
 		[h('span', null, format.percent(c.usage_pct)), bar(c.usage_pct)],
-		format.frequency(c.frequency_mhz),
+		...(timed ? [format.frequency(c.frequency_mhz)] : []),
 	];
-	const body = cores?.length ? table([words.t('core'), words.t('use'), words.t('frequency')], cores.map(row)) : null;
+	const heads = [words.t('core'), words.t('use'), ...(timed ? [words.t('frequency')] : [])];
+	const note = timed ? null : h('p', { class: 'note' }, words.t('noFrequency'));
+	const body = cores?.length ? [note, table(heads, cores.map(row))] : null;
 	const hint = cores ? String(cores.length) : words.t('noData');
 	return fold(model, { id: 'sec-cores', title: words.t('cores'), hint }, body);
 }

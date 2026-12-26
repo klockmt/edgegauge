@@ -211,3 +211,12 @@ test('a section with a problem shows its sign once, with the word', () => {
 	assert.equal(signs.length, 1);
 	assert.equal(textOf(disk).match(/Problem/g).length, 1);
 });
+
+test('says once that the cores give no frequency, and leaves the column out', () => {
+	const status = fixture('status-ok');
+	assert.match(textOf(byId(view(status), 'sec-cores')), /Frequency/);
+	status.cpu.cores.forEach((core) => (core.frequency_mhz = null));
+	const text = textOf(byId(view(status), 'sec-cores'));
+	assert.equal(text.match(/does not report the frequency/g).length, 1);
+	assert.doesNotMatch(text, /no data|Frequency/);
+});

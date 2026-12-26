@@ -101,6 +101,7 @@ All notable changes to this project are written here, in the form of
 - A hub: an agent with `[hub.machines]` in its configuration follows other machines, keeps a copy of
   their history and shows them all on its page, behind the three lines at the top right. A machine
   that does not answer keeps its last figures there, with their age (`docs/INSTALL.md`).
+- A machine that does not report the frequency of its cores says so once, with no empty column.
 
 ### Security
 
