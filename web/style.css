@@ -119,6 +119,28 @@ b { font-weight: 700; }
 .lost .pixel { background: var(--crit); }
 .state.lost { color: var(--crit); }
 
+/* ---- the machines of a hub ---- */
+
+.machines, .machines[open] { position: relative; margin-left: auto; padding: 0; }
+.machines:empty { display: none; }
+.machines > summary { display: grid; grid-template-columns: auto; place-items: center; width: max(44px, 2.75rem); min-height: max(44px, 2.75rem); padding: 0; }
+.machines > summary > .icon { color: var(--strong); transition: none; }
+.machines[open] > summary { background: var(--fill); }
+.machines[open] > summary > .icon { transform: none; }
+.machines ul {
+	position: absolute; top: calc(100% + .5rem); right: 0; display: grid; gap: 2px;
+	width: min(22rem, 100vw - 2 * var(--side)); max-height: calc(100dvh - var(--bar-height) - 1rem); overflow-y: auto;
+	padding: 2px; background: var(--page); outline: 1px solid var(--on);
+}
+.machines a { display: flex; align-items: baseline; min-height: max(44px, 3rem); padding: .75rem .875rem; background: var(--fill); color: var(--strong); text-decoration: none; }
+.machines a:hover, .machines a:active { background: var(--hover); }
+.machines a:focus-visible { outline-offset: -3px; }
+.machines a[aria-current] { background: var(--strong); color: var(--page); }
+.machines .pixel { flex: none; align-self: center; background: var(--level, var(--lit)); }
+.machines .name { min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.machines .said { margin-left: auto; padding-left: 1rem; color: var(--weak); text-align: right; }
+.machines a[aria-current] .said { color: inherit; }
+
 /* ---- the answer ---- */
 
 .detail { display: block; max-width: 75rem; margin: 0 auto; padding: 0 var(--side) calc(var(--period-height) + 2.75rem); }
@@ -319,7 +341,9 @@ small { color: var(--weak); font-size: .75rem; line-height: 1.125rem; }
 
 @media (min-width: 56.25em) and (min-height: 31.25em) {
 	.bar, .detail { padding-inline: max(2rem, calc((100% - 75rem) / 2 + 2rem)); }
-	.bar { justify-content: space-between; padding-block: .75rem; }
+	.bar { padding-block: .75rem; }
+	.title { margin-right: auto; }
+	.machines, .machines[open] { margin-left: 0; }
 	.machine-name { font-size: 1.25rem; line-height: 1.625rem; }
 	.period { position: static; flex: 0 1 24rem; margin: 0; }
 	html { scroll-padding-bottom: 1rem; }

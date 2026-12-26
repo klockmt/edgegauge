@@ -26,13 +26,14 @@ class FakePage {
 	drawn = [];
 	requests = 0;
 	down = false;
+	ageS = 0;
 	seen = true;
 
 	session = createSession({
 		request: async () => {
 			this.requests += 1;
 			if (this.down) throw new Error('refused');
-			return fixture('status-ok');
+			return { status: fixture('status-ok'), ageS: this.ageS };
 		},
 		history: this.history,
 		periods: ['10min', '1h', '24h'],
@@ -121,4 +122,15 @@ test('moving an element keeps the focus it holds, and takes none it did not', ()
 	document.activeElement = document.body;
 	keepingFocus(box, () => {});
 	assert.deepEqual(input.calls, ['focus']);
+});
+
+test('a hub answers for a silent machine: the figures are old, and the history is asked all the same', async () => {
+	const page = new FakePage();
+	page.ageS = 90;
+	await page.open();
+	const { failed, answeredAt } = page.session.state;
+	assert.equal(failed, true);
+	assert.equal(page.timers.at - answeredAt.mono, 90000);
+	assert.ok(page.history.asked.length > 0);
+	assert.equal(page.history.expired, 0);
 });
