@@ -107,6 +107,7 @@ All notable changes to this project are written here, in the form of
   with the port open to the tailnet in `firewalld` or `ufw`, and `--beta` or `--stable` versions.
 - `edgegauge hub` and `edgegauge device add|remove|list` make a hub and its list; from another machine,
   `edgegauge hub <machine>` moves the hub with its copies. The copies take at most 5 GB together.
+- `scripts/publish-release` puts the version your devices run on GitHub Releases.
 - An update brings the keys accepted from then on, so that a spare key reaches the devices.
 
 ### Security

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Puts the version that scripts/publish-update signed last, and your devices run, on GitHub for all.
+# Usage: scripts/publish-release <tag>   DRY_RUN=1 changes nothing. See docs/DEVELOPMENT.md.
+# The tag is at GitHub already; one with a "-", like v0.1.0-beta.1, becomes a pre-release.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+name=edgegauge-update
+mine=${XDG_CONFIG_HOME:-$HOME/.config}/$name
+work=${XDG_CACHE_HOME:-$HOME/.cache}/$name
+
+die() {
+	echo "publish-release: $1" >&2
+	exit 1
+}
+
+run() {
+	if [ "${DRY_RUN:-}" = 1 ]; then echo "+ $*"; else "$@"; fi
+}
+
+value() { sed -n "s/^$1=//p" "$work/bundle/release"; }
+
+keys_in_installer() {
+	git show "$commit:install.sh" | sed -n "/^signers='/,/'\$/p" | sed "s/^signers='//; s/'\$//"
+}
+
+# What is tagged must be what was signed, from the branch that such a version comes from.
+check_bundle() {
+	local wanted=main
+	[ "$pre" = '' ] || wanted=beta
+	[ -f "$work/bundle.tar.sig" ] || die 'nothing is signed yet: run scripts/publish-update first'
+	[ "$(value channel)" = "$wanted" ] || die "the last signed version is from $(value channel), and $tag comes from $wanted"
+	[ "$(value commit)" = "$commit" ] || die "$tag is at $commit, but the last signed version is $(value commit)"
+	ssh-keygen -Y verify -f <(keys_in_installer) \
+		-I "$name" -n "$name" -s "$work/bundle.tar.sig" <"$work/bundle.tar" >/dev/null 2>&1 ||
+		die 'install.sh does not have the key that signed this version'
+	cmp -s <(tar -xOf "$work/bundle.tar" ./signers) <(keys_in_installer) ||
+		die "$mine/signers and the keys in install.sh are not the same"
+}
+
+# The entry of the changelog, which is also the tag's message.
+notes() {
+	git show "$commit:CHANGELOG.md" | awk -v head="## [${tag#v}]" '
+		index($0, "## [") == 1 { inside = index($0, head) == 1; next }
+		inside { print }'
+}
+
+main() {
+	tag=${1:-}
+	[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]] || die 'usage: scripts/publish-release v0.1.0 or v0.1.0-beta.1'
+	pre=
+	[[ $tag != *-* ]] || pre=--prerelease
+	commit=$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)
+	[ -n "$commit" ] || die "origin has no annotated tag $tag"
+	git cat-file -e "$commit^{commit}" 2>/dev/null || die "$commit is not here: git fetch first"
+	grep -qxF "version = \"${tag#v}\"" <(git show "$commit:Cargo.toml") || die "Cargo.toml does not say ${tag#v}"
+	check_bundle
+	local out
+	out=$(mktemp -d)
+	# shellcheck disable=SC2064 # it is gone when main returns
+	trap "rm -rf '$out'" EXIT
+	notes >"$out/notes.md"
+	grep -q '[^[:space:]]' "$out/notes.md" || die "CHANGELOG.md has no entry for ${tag#v}"
+	git show "$commit:install.sh" >"$out/install.sh"
+	# shellcheck disable=SC2086 # no argument when empty
+	run gh release create "$tag" --verify-tag --title "$tag" --notes-file "$out/notes.md" $pre \
+		"$work/bundle.tar" "$work/bundle.tar.sig" "$out/install.sh"
+}
+
+main "$@"

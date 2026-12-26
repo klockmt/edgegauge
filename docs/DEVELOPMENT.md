@@ -53,7 +53,7 @@ query, and the states `first-run` and `nulls`, answer gaps. There is one set of 
 each curve is moved to end at the figure of the chosen state, and a series with no figure there
 answers gaps.
 
-## The commands
+## The commands and a release
 
 `edgegauge setup|update|remove|hub|device` run the text of `packaging/hub.sh` and `install.sh`, which the
 program holds. `scripts/check` tests them on made-up machines; after a change, install for real, on clean
@@ -61,6 +61,14 @@ systems (rootless `podman`, about 15 min):
 
 ```sh
 scripts/build-release x86_64 && scripts/test-install-systems
+```
+
+A release is what your devices run already. With the version in `Cargo.toml` and its entry in
+`CHANGELOG.md` pushed, a pre-release from `beta` and a finished one from `main`:
+
+```sh
+scripts/publish-update beta               # signs it and puts it on your devices
+scripts/publish-release v0.1.0-beta.1     # the same signed bundle, for all; the tag is on GitHub already
 ```
 
 ## Who owns which file

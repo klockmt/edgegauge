@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Tests scripts/publish-release on a made-up repository that is its own origin; gh is a fake.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export XDG_CONFIG_HOME=$work/config XDG_CACHE_HOME=$work/cache PATH=$work/fakes:$PATH
+signed=$XDG_CACHE_HOME/edgegauge-update
+repo=$work/repo
+
+die() {
+	echo "test-publish-release: $1" >&2
+	sed 's/^/  /' "$work/log" >&2
+	exit 1
+}
+
+# release <wanted exit status> <wanted words> <tag>
+release() {
+	local status=0
+	"$repo/scripts/publish-release" "$3" >"$work/log" 2>&1 || status=$?
+	[ "$status" = "$1" ] || die "$3: exit $status, wanted $1"
+	grep -qF -e "$2" "$work/log" || die "not said: $2"
+}
+
+repository() {
+	mkdir -p "$repo/scripts"
+	cp "$here/scripts/publish-release" "$repo/scripts/"
+	printf "signers='%s'\n" "$1" >"$repo/install.sh"
+	printf '[package]\nversion = "0.2.0-beta.1"\n' >"$repo/Cargo.toml"
+	printf '# Changelog\n\n## [Unreleased]\n\n## [0.2.0-beta.1] - 2026-01-02\n\nNew words.\n\n## [0.1.0] - 2026-01-01\n\nOld words.\n' >"$repo/CHANGELOG.md"
+	git -C "$repo" init -q -b beta
+	git -C "$repo" add .
+	git -C "$repo" commit -q --no-gpg-sign -m first
+	git -C "$repo" remote add origin "$repo"
+}
+
+# sign <channel> <commit> <keys>
+sign() {
+	rm -rf "$signed"
+	mkdir -p "$signed/bundle"
+	printf 'channel=%s\ncommit=%s\n' "$1" "$2" >"$signed/bundle/release"
+	echo "$3" >"$signed/bundle/signers"
+	tar -C "$signed/bundle" -cf "$signed/bundle.tar" .
+	ssh-keygen -q -Y sign -f "$work/key" -n edgegauge-update "$signed/bundle.tar" 2>/dev/null
+}
+
+mkdir "$work/fakes"
+# shellcheck disable=SC2016 # the fake expands these
+printf '#!/bin/sh\necho "$*"\ncat "$8"\n' >"$work/fakes/gh"
+chmod +x "$work/fakes/gh"
+ssh-keygen -q -t ed25519 -N '' -C '' -f "$work/key"
+ssh-keygen -q -t ed25519 -N '' -C '' -f "$work/other"
+keys="edgegauge-update $(cat "$work/key.pub")"
+repository "$keys"
+commit=$(git -C "$repo" rev-parse HEAD)
+release 1 'usage' v1
+release 1 'no annotated tag' v0.2.0-beta.1
+git -C "$repo" tag -a --no-sign -m words v0.2.0-beta.1
+git -C "$repo" tag -a --no-sign -m words v0.2.0
+release 1 'does not say 0.2.0' v0.2.0
+release 1 'nothing is signed yet' v0.2.0-beta.1
+sign main "$commit" "$keys"
+release 1 'comes from beta' v0.2.0-beta.1
+sign beta 0000 "$keys"
+release 1 'the last signed version is 0000' v0.2.0-beta.1
+sign beta "$commit" "$keys more"
+release 1 'are not the same' v0.2.0-beta.1
+sign beta "$commit" "$keys"
+echo x >>"$signed/bundle.tar"
+release 1 'does not have the key' v0.2.0-beta.1
+sign beta "$commit" "$keys"
+DRY_RUN=1 release 0 '+ gh release create' v0.2.0-beta.1
+release 0 'New words.' v0.2.0-beta.1
+grep -q -- '--verify-tag .*--prerelease .*bundle.tar .*bundle.tar.sig .*install.sh' "$work/log" || die 'gh was asked for something else'
+! grep -q 'Old words' "$work/log" || die 'the notes of another version are there'
+echo 'test-publish-release: ok'
