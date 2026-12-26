@@ -13,7 +13,7 @@ one setting that writes, its history limit (before: read-only everywhere).
 | Version | What it brings | Done when |
 |---|---|---|
 | v0.1 | The agent and its page on the phone, with the phone's plugin | The figures kept match the Python dashboard's JSON over 7 days, side by side on another port, with no unexplained difference; then the Python one is removed. The repo opens to the public with this release and is private until then |
-| v0.2 | The agent on the VM, with container states (Podman) | Open |
+| v0.2 | The agent on the VM, with container states (Podman) | Open: the agent runs there since 2026-12-26, the container states are missing |
 | v0.3 | The hub: one page for all machines, long history, alerts | Open |
 
 Until v0.3 each machine has its own page. x86 and other distros are listed as supported only once tested.
@@ -167,6 +167,13 @@ written.
 | The sandboxed service in rootless containers (musl with systemd 263, Oracle Linux 10 with 257) | The status shows the same figures inside and outside the sandbox. The address filter and the clock cannot be tried there |
 | The same in an Oracle Linux 10 virtual machine (x86-64) | Installed by `INSTALL.md`; the address filter drops a LAN neighbour in and out; SELinux enforcing with no denial; a wrong clock writes nothing and the history starts when it is set; kept over a reboot |
 | The same with mimalloc 3 as allocator | 9.0 MB resident, 15 MB under load; about 20% less CPU under a load of 5000 status and 80 history requests in a row. Not worth it: it would also need a C cross compiler |
+
+## Measured on 2026-12-26, on the VM
+
+| What | Result |
+|---|---|
+| Installed by `INSTALL.md`, then updated by `scripts/publish-update` | The figures are read, with 3.8 MB of memory right after a start and no unit failed. SELinux logged no denial |
+| Who reaches port 8470 | The tailnet. Not the VM's public address, nor a container on it |
 
 ## To measure before relying on it
 
