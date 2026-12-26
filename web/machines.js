@@ -1,7 +1,7 @@
 // The list of machines a hub follows, behind the three lines of the title bar. Each is a link to the
 // same page with `?machine=<id>`, so that the browser's back button and bookmarks work.
 import { h } from './dom.js';
-import { levelWord } from './view-parts.js';
+import { levelTag } from './view-parts.js';
 
 /** The hub asks every 10 s: three misses, and what it has of a machine is old. */
 export const SILENT_AFTER_S = 30;
@@ -24,22 +24,23 @@ export function readMachines(body) {
 	return body.machines;
 }
 
+/** The pixel tells whether the machine answers, as in the title bar; how it is goes beside it, with its sign. */
 function lineOf({ state, age_s: age }, { words, format }) {
-	if (age === null) return { level: 'problem', text: words.t('noAnswerYet') };
-	if (age > SILENT_AFTER_S) return { level: 'problem', text: words.t('noAnswerFor', { age: format.duration(age) }) };
-	return { level: state, text: state === 'ok' ? words.t('machineOk') : levelWord(state, words) };
+	if (age === null) return { answers: 'lost', said: words.t('noAnswerYet') };
+	if (age > SILENT_AFTER_S) return { answers: 'lost', said: words.t('noAnswerFor', { age: format.duration(age) }) };
+	return { answers: 'live', said: state === 'ok' ? words.t('machineOk') : levelTag(state, words) };
 }
 
 function machineRow(machine, chosen, say) {
-	const { level, text } = lineOf(machine, say);
+	const { answers, said } = lineOf(machine, say);
 	const inside = [
 		h('span', { class: 'pixel', 'aria-hidden': 'true' }),
 		h('span', { class: 'name' }, machine.name ?? say.words.t('thisMachine')),
-		h('span', { class: 'said' }, text),
+		h('span', { class: 'said' }, said),
 	];
 	const attrs = {
 		href: machine.id === null ? './' : `?machine=${encodeURIComponent(machine.id)}`,
-		class: level,
+		class: answers,
 		'aria-current': machine.id === chosen ? 'page' : null,
 	};
 	return h('li', { key: machine.id ?? '' }, h('a', attrs, inside));

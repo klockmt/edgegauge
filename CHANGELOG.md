@@ -9,6 +9,11 @@ All notable changes to this project are written here, in the form of
 
 - The closed list of cores says from what to what frequency they run now.
 
+### Fixed
+
+- In a hub's list the pixel is red only for a machine that does not answer; one with a problem shows the
+  problem's sign beside the word.
+
 ## [0.1.0-beta.1] - 2026-12-26
 
 The first version for others to try: a page with what a Linux machine is doing and has been doing, for
