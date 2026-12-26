@@ -14,7 +14,7 @@ jobs:
         with:
           persist-credentials: false
       # The tests of the updater make a repository with a commit.
-      - run: git config --global user.name test && git config --global user.email test@example.invalid
+      - run: git config --global user.name test && git config --global user.email test
       - run: scripts/check
 
   build:
