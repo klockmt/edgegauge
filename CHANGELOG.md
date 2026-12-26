@@ -95,6 +95,9 @@ All notable changes to this project are written here, in the form of
   that the agent answers after the change, and puts the version from before back when it does not.
 - `scripts/publish-update beta|main`: one machine builds and signs what is on GitHub and updates the
   others over the tailnet. See `docs/UPDATE.md`.
+- GitHub tests every push and builds the two static binaries, with a proof of the commit they come
+  from.
+- `rust-toolchain.toml` sets one Rust version for every build.
 
 ### Security
 

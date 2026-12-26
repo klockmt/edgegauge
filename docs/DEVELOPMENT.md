@@ -23,7 +23,6 @@ A plain release build keeps the build machine's paths, the user name among them,
 messages. For a binary that leaves your machine, a static one, for ARM64 unless `x86_64` is given:
 
 ```sh
-rustup target add aarch64-unknown-linux-musl   # once
 scripts/build-release                          # builds, checks it for private paths, gives size and sha256
 ```
 
