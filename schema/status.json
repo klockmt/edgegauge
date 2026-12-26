@@ -368,6 +368,8 @@
     "MachineKind": {
       "enum": [
         "phone",
+        "laptop",
+        "desktop",
         "server"
       ],
       "type": "string"

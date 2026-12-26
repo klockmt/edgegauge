@@ -166,3 +166,18 @@ fn refuses_a_machine_with_a_limit_out_of_range_or_a_key_too_many() {
         assert!(error(&text).contains("limit_bytes"), "{rest}");
     }
 }
+
+#[test]
+fn reads_every_kind_of_machine() {
+    let kinds = [
+        ("phone", MachineKind::Phone),
+        ("laptop", MachineKind::Laptop),
+        ("desktop", MachineKind::Desktop),
+        ("server", MachineKind::Server),
+    ];
+    for (word, wanted) in kinds {
+        let config = Config::parse(&format!("[machine]\nkind = \"{word}\"")).unwrap();
+        assert_eq!(config.machine.kind, Some(wanted));
+    }
+    assert!(error("[machine]\nkind = \"toaster\"").contains("laptop"));
+}

@@ -6,6 +6,8 @@ import { failureText, pluginTitle, valueText } from './problems.js';
 import { icon, levelTag, pairs, sectionLevel, worst } from './view-parts.js';
 import { interfaceKind } from './view-metrics.js';
 
+const TYPES = { phone: 'typePhone', laptop: 'typeLaptop', desktop: 'typeDesktop' };
+
 function fold(model, { id, title, hint, level = null }, ...body) {
 	return h(
 		'details',
@@ -168,7 +170,7 @@ function systemRows(model) {
 	const interfaces = network?.map((i) => `${i.name} (${interfaceKind(i.kind, words)})`).join(', ');
 	const services = { id: 'sec-services', name: words.t('failedServices'), value: servicesText(failed, words) };
 	return [
-		{ name: words.t('type'), value: words.t(machine.kind === 'phone' ? 'typePhone' : 'typeServer') },
+		{ name: words.t('type'), value: words.t(TYPES[machine.kind] ?? 'typeServer') },
 		{ name: words.t('operatingSystem'), value: text(machine.os) },
 		{ name: words.t('kernel'), value: text(machine.kernel) },
 		{ name: words.t('architecture'), value: text(machine.arch) },

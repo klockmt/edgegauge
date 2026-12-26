@@ -5,6 +5,11 @@ All notable changes to this project are written here, in the form of
 
 ## [Unreleased]
 
+### Added
+
+- A machine is also told to be a laptop or a desktop, by its firmware or by `kind` in the configuration. A hub
+  from before does not read these two: update it as well.
+
 ## [0.1.0-beta.2] - 2026-12-26
 
 Two changes to the page, after a first day with a hub.

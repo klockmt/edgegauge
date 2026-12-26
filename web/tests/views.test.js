@@ -231,3 +231,15 @@ test('the closed cores say how many they are and from what to what frequency the
 	assert.match(hint(768, 768), /^2 · 768\sMHz$/);
 	assert.equal(hint(null, null), '2');
 });
+
+test('names the kind of machine', () => {
+	const status = fixture('status-ok');
+	const said = (kind) => {
+		status.machine.kind = kind;
+		return textOf(byId(view(status), 'sec-system'));
+	};
+	assert.match(said('laptop'), /Laptop/);
+	assert.match(said('desktop'), /Desktop/);
+	assert.match(said('phone'), /Phone/);
+	assert.match(said('a newer one'), /Server/);
+});
