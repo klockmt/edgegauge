@@ -252,11 +252,32 @@ async fn reads_again_on_a_new_day_or_a_new_declaration() {
     let mut history = FakeHistory::default();
     let mut totals = Totals::default();
     let both = |t| sample(t, &[("w", 360.0), ("v", 720.0)]);
-    step(&mut totals, &mut history, &both(86_380), &energy("w")).await;
+    step(&mut totals, &mut history, &both(86_080), &energy("w")).await;
     let changed = step(&mut totals, &mut history, &both(86_390), &energy("v")).await;
     assert_eq!((changed, history.reads()), (Some(4.0), 2));
     let next_day = step(&mut totals, &mut history, &both(86_400), &energy("v")).await;
     assert_eq!((next_day, history.reads()), (Some(2.0), 3));
+}
+
+/// A report that names another item at every sample must not have the day read each time.
+#[tokio::test]
+async fn reads_a_changing_declaration_only_so_often() {
+    let mut history = FakeHistory::default();
+    let mut totals = Totals::default();
+    for turn in 0..30 {
+        let sum = energy(["power", "other"][turn % 2]);
+        let sample = sample(turn as i64 * 10, &[("power", 1.0), ("other", 1.0)]);
+        history.append(&sample);
+        totals.follow(&sample, true);
+        number(&mut totals, &history, &sum, sample.unix_s + 1).await;
+    }
+    assert_eq!(history.reads(), 1);
+    let later = MIDNIGHT_UTC + CHANGED_EVERY_S + 1;
+    assert!(
+        number(&mut totals, &history, &energy("other"), later)
+            .await
+            .is_some()
+    );
 }
 
 #[tokio::test]

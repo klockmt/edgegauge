@@ -124,6 +124,8 @@ All notable changes to this project are written here, in the form of
 - The connections a machine makes to its own agent share one limit, whatever address they come from.
 - A plugin's link is refused when somebody else can write to any directory on its way, not only the
   target's, and what is run is the file that was checked.
+- A plugin that changes what its sums refer to at every sample no longer has the whole day read from
+  the disk each time: a changed sum is read anew at most every 5 minutes.
 
 ### Fixed
 

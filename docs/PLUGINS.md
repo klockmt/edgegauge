@@ -118,6 +118,9 @@ the current local day. Each result shows up as one more item of the plugin.
 The result is `null` while there is no history or the clock is not synchronised. Only measured time
 counts: across a gap a sample stands for one interval, so a day with holes adds up to less.
 
+A sum that names other items than before is read anew at most every 5 minutes, and is `null` until
+then.
+
 With `while`, only the moments at which that boolean item is `true` count. Above the limit is not
 always worth counting: a battery resting at 82 % with a limit of 80 % is fine, one still charging
 there is not.
