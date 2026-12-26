@@ -5,7 +5,7 @@ For a Linux machine with systemd and Tailscale. Every command here is run as roo
 ## What is needed
 
 - systemd. The service was tried with 257 (Oracle Linux 10) and 263 (Alpine with postmarketOS's build),
-  in containers and in a virtual machine, not yet on a server or a phone.
+  in containers and in a virtual machine, and runs on a server and a phone with those versions.
 - Tailscale with its own interface, `tailscale0`: not `--tun=userspace-networking`, and not renamed.
 - For the daily sums to follow the local day, the time zone files (`/usr/share/zoneinfo`).
 - The release binary, built with `scripts/build-release` (ARM64, or `scripts/build-release x86_64`; see [`DEVELOPMENT.md`](DEVELOPMENT.md)).
@@ -50,10 +50,13 @@ tailnet in to port 8470. With `firewalld` (Oracle Linux), in the default zone, w
 interface, so that what already works over the tailnet, SSH included, stays as it is:
 
 ```sh
-firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="100.64.0.0/10" port port="8470" protocol="tcp" accept'
-firewall-cmd --permanent --add-rich-rule='rule family="ipv6" source address="fd7a:115c:a1e0::/48" port port="8470" protocol="tcp" accept'
-firewall-cmd --reload
+for where in "" --permanent; do    # now, and after the next start
+  firewall-cmd $where --add-rich-rule='rule family="ipv4" source address="100.64.0.0/10" port port="8470" protocol="tcp" accept'
+  firewall-cmd $where --add-rich-rule='rule family="ipv6" source address="fd7a:115c:a1e0::/48" port port="8470" protocol="tcp" accept'
+done
 ```
+
+Not with `firewall-cmd --reload`: it can drop the rules Podman made, and with them the containers' network.
 
 SELinux stays enforcing: files put in place with `install`, as above, get the right labels, and the
 service needs no policy of its own. It runs as `unconfined_service_t`: what confines it is the
