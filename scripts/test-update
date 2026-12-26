@@ -238,6 +238,46 @@ B
 	git -C "$1" remote add origin "$1"
 }
 
+# GitHub: gives the binaries of $work/github, and the proof unless it holds a file no-proof.
+fake_github() {
+	mkdir -p "$work/github"
+	echo built >"$work/github/edgegauge-aarch64"
+	echo built >"$work/github/edgegauge-x86_64"
+	# shellcheck disable=SC2016
+	fake gh "at=$work/github"'
+echo "$*" >>"$at/asked"
+case "$1 $2" in
+"run list") [ -e "$at/no-run" ] || echo 7 ;;
+"run download") mkdir -p "$9" && cp "$at"/edgegauge-* "$9" ;;
+"attestation verify") [ ! -e "$at/no-proof" ] || { echo "no attestations found" && exit 1; } ;;
+*) exit 2 ;;
+esac'
+}
+
+# takes_only_proven: with nothing signed yet, what GitHub cannot prove is refused.
+takes_only_proven() {
+	local commit
+	commit=$(git -C "$work/repo" rev-parse HEAD)
+	publish 1 beta here
+	logged 'origin is not on GitHub'
+	git -C "$work/repo" config remote.origin.url https://github.com/someone/edgegauge.git
+	git -C "$work/repo" config "url.$work/repo.insteadOf" https://github.com/someone/edgegauge.git
+	fake_github
+	touch "$work/github/no-run"
+	publish 1 beta here
+	logged 'no finished build of this commit'
+	rm "$work/github/no-run"
+	touch "$work/github/no-proof"
+	publish 1 beta here
+	logged 'has no proof'
+	[ ! -e "$XDG_CACHE_HOME/edgegauge-update/bundle.tar" ] || die 'an unproven binary was signed'
+	rm "$work/github/no-proof"
+	for wanted in '--repo someone/edgegauge ' "--source-digest $commit" '--source-ref refs/heads/beta' \
+		'--signer-workflow someone/edgegauge/.github/workflows/build.yml'; do
+		grep -qF -e "$wanted" <<<"$(grep '^attestation' "$work/github/asked")" || die "gh was not asked for $wanted"
+	done
+}
+
 # publish <wanted exit status> <arguments>
 publish() {
 	local wanted=$1 status=0
@@ -271,17 +311,22 @@ publishes() {
 	logged 'nothing was done'
 	[ ! -e "$XDG_CACHE_HOME/edgegauge-update/source" ] || die 'something was built before the yes'
 	runs image
+	takes_only_proven
+	runs image
 	printf '# mine\naway\nhere\nphone\n' >"$mine/devices"
 	publish 1 beta
 	logged 'not updated: away'
 	logged 'already at'
 	runs built
 	publish 0 beta phone
-	! grep -q building "$work/log" || die 'the signed bundle was not used again'
+	! grep -q 'built by GitHub' "$work/log" || die 'the signed bundle was not used again'
 	rm "$mine/key" "$mine/key.pub"
 	ssh-keygen -q -t ed25519 -N secret -C '' -f "$mine/key"
 	publish 1 beta phone
-	grep -q building "$work/log" || die 'the signature of the old key was used'
+	grep -q 'built by GitHub' "$work/log" || die 'the signature of the old key was used'
+	rm -r "$XDG_CACHE_HOME"
+	BUILD_HERE=1 publish 1 beta phone
+	logged 'building for x86_64'
 }
 
 fakes
@@ -289,6 +334,9 @@ for name in key other; do ssh-keygen -q -t ed25519 -N '' -C '' -f "$work/$name";
 for words in 'sh' 'busybox sh'; do
 	read -ra shell <<<"$words"
 	command -v "${shell[0]}" >/dev/null || continue
+	# Ubuntu's busybox runs its own cp and sleep before those in PATH, so the fakes do nothing in it.
+	# The fake sleep needs no argument; busybox's own refuses.
+	"${shell[@]}" -c sleep 2>/dev/null || { echo "test-update: skipped $words, which ignores the fakes" >&2 && continue; }
 	updates_and_goes_back
 	read_only_usr
 	returns_by_itself

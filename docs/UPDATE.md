@@ -1,15 +1,31 @@
 # Update your devices from one of them
 
-One machine, the master, builds what is on GitHub's `beta` or `main`, signs it and puts it on each of
-your devices over the tailnet. For a single machine, [`INSTALL.md`](INSTALL.md#update) is enough.
+GitHub builds and tests every push. One machine of yours, the master, takes what it built from `beta`
+or `main`, signs it and puts it on each of your devices over the tailnet. For a single machine, [`INSTALL.md`](INSTALL.md#update) is enough.
 
 ```sh
 scripts/publish-update beta             # every device in the list
 scripts/publish-update main server      # one device; main is for finished releases
 ```
 
-It shows the commits that are new since the last time and waits for your `y` before it builds. Then it
-asks for the key's passphrase once and for each device's `sudo` password. `DRY_RUN=1` before the command shows what it would do.
+It shows the commits that are new since the last time and waits for your `y`. Then it
+downloads the binaries, asks for the key's passphrase once and for each device's `sudo` password.
+`DRY_RUN=1` before the command shows what it would do.
+
+## Where the binaries come from
+
+[`build.yml`](../.github/workflows/build.yml) builds them on GitHub. The master accepts them only with
+GitHub's proof (an attestation) that this workflow made them from this branch and this commit. Your
+key is never on GitHub, so nothing there can install on your devices without you.
+
+The proof says who built a binary, not that the builder was honest. To trust only your machine:
+
+```sh
+BUILD_HERE=1 scripts/publish-update beta
+```
+
+Both ways print the binaries' sha256 and use the Rust version in `rust-toolchain.toml`, so the same
+commit gives the same sums; `scripts/build-release` gives them without installing anything.
 
 ## What each device does
 
@@ -52,10 +68,10 @@ Do this too after a new image with a newer edgegauge: what is in `/var` hides th
 
 ## Set up the master
 
-It needs this repository, Rust with both targets, and `ssh` to the devices by key.
+It needs this repository, `gh` signed in to GitHub, and `ssh` to the devices by key. `BUILD_HERE=1` also
+needs Rust from `rustup`, which gets the right version by itself.
 
 ```sh
-rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl
 mkdir -p -m 700 ~/.config/edgegauge-update
 ssh-keygen -t ed25519 -C '' -f ~/.config/edgegauge-update/key    # give it a passphrase
 echo "edgegauge-update namespaces=\"edgegauge-update\" $(cat ~/.config/edgegauge-update/key.pub)" \

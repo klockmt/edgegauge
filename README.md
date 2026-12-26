@@ -23,8 +23,8 @@ Access is over the tailnet only.
 
 ## Update
 
-One machine, the master, builds what is on GitHub's `beta` branch, signs it and installs it on
-your devices over the tailnet by SSH.
+GitHub tests and builds every push to `beta`. One machine of yours, the master, checks where that build
+came from, signs it and installs it on your devices over the tailnet by SSH.
 
 ```sh
 scripts/publish-update beta           # every device in the list

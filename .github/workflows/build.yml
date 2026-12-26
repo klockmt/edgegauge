@@ -1,0 +1,55 @@
+# Tests every push and builds the two static binaries. scripts/publish-update downloads them, checks
+# the proof of where they come from, and signs them with the owner's key, which is never here.
+name: build
+on: push
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The tests of the updater make a repository with a commit.
+      - run: git config --global user.name test && git config --global user.email test
+      - run: scripts/check
+
+  build:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir binaries
+          for arch in aarch64 x86_64; do
+            scripts/build-release "$arch"
+            cp "target/$arch-unknown-linux-musl/release/edgegauge" "binaries/edgegauge-$arch"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: edgegauge
+          path: binaries/
+          if-no-files-found: error
+
+  # Apart from the build, whose dependencies run code of others: they must not be able to make a proof.
+  attest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: edgegauge
+          path: binaries
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: binaries/edgegauge-*

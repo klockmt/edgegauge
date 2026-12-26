@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds what is on GitHub's beta or main, signs it here and puts it on your devices, one by one.
-# Usage: scripts/publish-update beta|main [device...]   DRY_RUN=1 builds nothing and changes nothing
+# Takes what GitHub built from beta or main, signs it here and puts it on your devices, one by one.
+# Usage: scripts/publish-update beta|main [device...]   DRY_RUN=1 changes nothing
+#        BUILD_HERE=1 builds on this machine instead.
 #        without a device: all of ~/.config/edgegauge-update/devices. See docs/UPDATE.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,8 +39,8 @@ fetch() {
 	say "$channel is at $(git log -1 --format='%h, %cs: %s' "$commit")"
 }
 
-# Building runs the branch's code here and the signature has it run on every device: you say yes
-# first. A commit's words must not write over the list, so control characters are left out.
+# The signature has the branch's code run on every device, and BUILD_HERE=1 runs it here: you say
+# yes first. A commit's words must not write over the list, so control characters are left out.
 approve() {
 	local last answer=
 	last=$(sed -n 's/^commit=//p' "$work/bundle/release" 2>/dev/null || true)
@@ -52,28 +53,58 @@ approve() {
 		git --no-pager log --format='  %h %an: %s' "$last..$commit" | tr -d '\000-\010\013-\037\177'
 	fi
 	[ "${DRY_RUN:-}" != 1 ] || return 0
-	read -r -p 'publish-update: build, sign and install it? [y/N] ' answer || true
+	read -r -p 'publish-update: sign and install it? [y/N] ' answer || true
 	[ "$answer" = y ] || die 'nothing was done'
 }
 
-# From a clean copy of the commit, not from this checkout with what is being worked on.
-build() {
-	local source=$work/source arch
-	run rm -rf "$source" "$work/bundle.new"
-	run mkdir -p "$source" "$work/bundle.new"
-	if [ "${DRY_RUN:-}" = 1 ]; then
-		echo "+ scripts/build-release aarch64 and x86_64, of $commit"
-		return
-	fi
-	git archive "$commit" | tar -x -C "$source"
+# What GitHub built from this commit, with its proof: made by build.yml, from this branch and commit.
+download() {
+	local repo id arch out=$work/download
+	repo=$(git config remote.origin.url | sed -nE 's#^(https://|ssh://git@|git@)github\.com[:/]([^/]+/[^/]+)$#\2#p')
+	repo=${repo%.git}
+	[ -n "$repo" ] || die 'origin is not on GitHub: BUILD_HERE=1 builds on this machine'
+	id=$(gh run list --repo "$repo" --workflow build.yml --commit "$commit" --branch "$channel" --event push \
+		--status success --limit 1 --json databaseId --jq '.[].databaseId')
+	[ -n "$id" ] || die "GitHub has no finished build of this commit: see https://github.com/$repo/actions"
+	rm -rf "$out"
+	gh run download "$id" --repo "$repo" --name edgegauge --dir "$out"
+	for arch in aarch64 x86_64; do
+		[ -f "$out/edgegauge-$arch" ] && [ ! -L "$out/edgegauge-$arch" ] || die "the build lacks edgegauge-$arch"
+		cp "$out/edgegauge-$arch" "$work/bundle.new/"
+		gh attestation verify "$work/bundle.new/edgegauge-$arch" --repo "$repo" \
+			--signer-workflow "$repo/.github/workflows/build.yml" --source-ref "refs/heads/$channel" \
+			--source-digest "$commit" --deny-self-hosted-runners >"$work/build.log" 2>&1 || {
+			tail -n 20 "$work/build.log" >&2
+			die "edgegauge-$arch has no proof that GitHub built it from this commit"
+		}
+		say "edgegauge-$arch: built by GitHub from this commit"
+	done
+}
+
+build_here() {
+	local arch
 	for arch in aarch64 x86_64; do
 		say "building for $arch"
-		CARGO_TARGET_DIR=$work/target "$source/scripts/build-release" "$arch" >"$work/build.log" 2>&1 || {
+		CARGO_TARGET_DIR=$work/target "$work/source/scripts/build-release" "$arch" >"$work/build.log" 2>&1 || {
 			tail -n 20 "$work/build.log" >&2
 			die "the build for $arch failed"
 		}
 		cp "$work/target/$arch-unknown-linux-musl/release/edgegauge" "$work/bundle.new/edgegauge-$arch"
 	done
+}
+
+# From a clean copy of the commit, not from this checkout with what is being worked on.
+collect() {
+	local source=$work/source
+	run rm -rf "$source" "$work/bundle.new"
+	run mkdir -p "$source" "$work/bundle.new"
+	if [ "${DRY_RUN:-}" = 1 ]; then
+		echo "+ get edgegauge-aarch64 and edgegauge-x86_64 of $commit"
+		return
+	fi
+	git archive "$commit" | tar -x -C "$source"
+	if [ "${BUILD_HERE:-}" = 1 ]; then build_here; else download; fi
+	sha256sum "$work"/bundle.new/edgegauge-* | sed 's#  .*/#  #'
 	cp "$source/packaging/edgegauge.service" "$source/packaging/$name" "$work/bundle.new/"
 	printf 'published=%s\nchannel=%s\ncommit=%s\n' "$(date +%s)" "$channel" "$commit" >"$work/bundle.new/release"
 }
@@ -88,7 +119,7 @@ sign() {
 	run mv "$work/bundle.new.tar" "$work/bundle.tar"
 }
 
-# The same commit is not built and signed again, unless the key is another: a device can follow later.
+# The same commit is not signed again, unless the key is another: a device can follow later.
 signed_already() {
 	[ -f "$work/bundle.tar" ] && grep -qxF "commit=$commit" "$work/bundle/release" &&
 		grep -qxF "channel=$channel" "$work/bundle/release" &&
@@ -139,7 +170,7 @@ main() {
 	fetch
 	if ! signed_already; then
 		approve
-		build
+		collect
 		sign
 	fi
 	for device in "${devices[@]}"; do
