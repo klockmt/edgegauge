@@ -83,6 +83,22 @@ fn starts_a_file_after_a_torn_one() {
     assert_eq!(fs::read(path).unwrap(), bytes);
 }
 
+/// A name this version cannot read, such as one of a later version, has a number too: numbering on
+/// from the names that were read would give that number to another series.
+#[test]
+fn starts_a_file_after_one_with_a_name_it_cannot_read() {
+    let dir = TempDir::new("unread-name");
+    let mut store = open(&dir);
+    let mut odd = Block::default();
+    let unreadable = SeriesId::DiskUsedBytes("a\nb".to_owned());
+    odd.push(T0, [(&unreadable, Stat::of(1.0)), (&USAGE, Stat::of(2.0))]);
+    store.write(0, &odd).unwrap();
+    drop(store);
+    let mut store = open(&dir);
+    store.write(0, &block(&[T0 + 10])).unwrap();
+    assert_eq!(files(&dir), [file_name(1, 0), file_name(2, 0)]);
+}
+
 #[test]
 fn ages_files_out_by_their_level() {
     let dir = TempDir::new("age");
@@ -126,6 +142,51 @@ fn leaves_a_file_as_it_was_when_an_append_fails() {
         io::ErrorKind::AlreadyExists
     );
     assert_eq!(fs::read(&path).unwrap(), b"onetwo");
+}
+
+fn pipe(path: &Path) {
+    let _ = fs::remove_file(path);
+    let made = std::process::Command::new("mkfifo").arg(path).status();
+    assert!(made.unwrap().success());
+}
+
+/// What `work` gives, or a panic when it waits for ever as an opened pipe does.
+fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(work()));
+    let limit = std::time::Duration::from_secs(5);
+    result.recv_timeout(limit).expect("an end in time")
+}
+
+#[test]
+fn does_not_wait_on_a_pipe_in_place_of_a_file() {
+    let dir = TempDir::new("pipe");
+    let lock = dir.path().join(LOCK_NAME);
+    pipe(&lock);
+    let path = dir.path().to_owned();
+    let opened = in_time(move || Store::open(&path, MUCH, Box::new(RealDisk)).is_ok());
+    assert!(!opened, "without the lock");
+    fs::remove_file(lock).unwrap();
+    let mut store = open(&dir);
+    store.write(0, &block(&[T0])).unwrap();
+    pipe(&dir.path().join(file_name(1, 0)));
+    assert!(in_time(move || store.write(0, &block(&[T0 + 10])).is_err()));
+    open(&dir);
+    assert_eq!(files(&dir), [""; 0], "removed at the start");
+}
+
+#[test]
+fn removes_a_file_larger_than_it_makes_and_keeps_the_others() {
+    let dir = TempDir::new("oversized");
+    let mut store = open(&dir);
+    store.write(0, &block(&[T0])).unwrap();
+    drop(store);
+    // It has no blocks on the disk.
+    let huge = File::create(dir.path().join(file_name(2, 0))).unwrap();
+    huge.set_len(1 << 40).unwrap();
+    let store = open(&dir);
+    assert_eq!(files(&dir), [file_name(1, 0)]);
+    assert_eq!(spans(&store, 0), [(T0, T0)]);
 }
 
 #[test]

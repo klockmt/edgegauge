@@ -98,6 +98,11 @@ impl Block {
         }
     }
 
+    /// How many points all the series have together.
+    pub fn points(&self) -> usize {
+        self.series.values().map(Vec::len).sum()
+    }
+
     /// The first and last time, if there is any row.
     pub fn span(&self) -> Option<(i64, i64)> {
         Some((*self.times.first()?, *self.times.last()?))
@@ -176,6 +181,12 @@ pub fn new_names(block: &Block, numbers: &mut HashMap<SeriesId, u32>) -> Option<
 
 /// The names of a [`new_names`]. A name this version does not know is left out.
 pub fn read_names(payload: &[u8]) -> Vec<(u32, SeriesId)> {
+    let known = |(number, id): (u32, Option<SeriesId>)| Some((number, id?));
+    all_names(payload).into_iter().filter_map(known).collect()
+}
+
+/// The same with `None` for a name this version does not know.
+pub fn all_names(payload: &[u8]) -> Vec<(u32, Option<SeriesId>)> {
     let mut input = Cursor(payload);
     let mut next = || {
         let number = input.varint()? as u32;
@@ -183,9 +194,7 @@ pub fn read_names(payload: &[u8]) -> Vec<(u32, SeriesId)> {
         let text = std::str::from_utf8(input.take(length)?).ok()?;
         Some((number, text.parse::<SeriesId>().ok()))
     };
-    std::iter::from_fn(&mut next)
-        .filter_map(|(number, id)| Some((number, id?)))
-        .collect()
+    std::iter::from_fn(&mut next).collect()
 }
 
 /// Which of the rows have a point.

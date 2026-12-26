@@ -15,12 +15,16 @@ const SHORT: Limits = Limits {
 
 /// A server of one small and one large answer, held to `limits`.
 async fn server(limits: Limits) -> std::net::SocketAddr {
+    server_for(limits, Clients::ByAddress).await
+}
+
+async fn server_for(limits: Limits, clients: Clients) -> std::net::SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let router = Router::new()
         .route("/", get(async || "ok"))
         .route("/big", get(async || vec![b'x'; BIG]));
-    tokio::spawn(serve(listener, router, Gate::new(limits)));
+    tokio::spawn(serve(listener, router, Gate::new(limits), clients));
     address
 }
 
@@ -76,6 +80,16 @@ async fn keeps_a_share_for_each_client_and_a_place_for_the_next() {
     assert!(gets_in("127.0.0.3", server).await, "another client");
     held.push(from("127.0.0.3", server).await);
     assert!(!gets_in("127.0.0.4", server).await, "over the total");
+}
+
+#[tokio::test]
+async fn gives_this_machine_one_share_whatever_address_it_shows() {
+    let server = server_for(SHORT, Clients::One).await;
+    let _held = [
+        from("127.0.0.2", server).await,
+        from("127.0.0.3", server).await,
+    ];
+    assert!(!gets_in("127.0.0.4", server).await);
 }
 
 #[tokio::test]

@@ -153,11 +153,16 @@ async fn by_time(
     }
 }
 
+/// A sum that names other items than before is read anew only this long after the last time.
+const CHANGED_EVERY_S: i64 = 300;
+
 /// One sum of one local day.
 #[derive(Debug)]
 struct Total {
     reads: Reads,
     day_start: i64,
+    /// When the history was read for it.
+    read_at: i64,
     /// The time of the newest sample seen.
     latest: i64,
     /// `false` while the history holds samples later than the ones counted.
@@ -166,10 +171,11 @@ struct Total {
 }
 
 impl Total {
-    fn empty(reads: Reads, day_start: i64) -> Total {
+    fn empty(reads: Reads, (day_start, read_at): (i64, i64)) -> Total {
         Total {
             reads,
             day_start,
+            read_at,
             latest: i64::MIN,
             whole: true,
             integral: Integral::default(),
@@ -183,7 +189,7 @@ impl Total {
         let values = values.await?;
         let limits = by_time(history, reads.limit.as_ref(), day).await?;
         let flags = by_time(history, reads.only_while.as_ref(), day).await?;
-        let mut total = Total::empty(reads, start);
+        let mut total = Total::empty(reads, day);
         for (time, value) in values {
             total.latest = total.latest.max(time);
             if time < end {
@@ -279,7 +285,12 @@ impl Totals {
         let reads = Reads::of(plugin, sum);
         let key = (plugin.to_owned(), sum.id().to_owned());
         let kept = self.0.get(&key);
-        if !kept.is_some_and(|total| total.day_start == day.0 && total.reads == reads) {
+        let kept = kept.filter(|total| total.day_start == day.0);
+        let recent = |total: &Total| (0..CHANGED_EVERY_S).contains(&(day.1 - total.read_at));
+        if kept.is_some_and(|total| total.reads != reads && recent(total)) {
+            return None;
+        }
+        if kept.is_none_or(|total| total.reads != reads) {
             // A failed read is not kept, so that the next sample tries again.
             let loaded = Total::load(history, reads, day).await.ok()?;
             self.0.insert(key.clone(), loaded);

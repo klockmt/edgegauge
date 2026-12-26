@@ -83,8 +83,8 @@ fn end(stray: Process, ran: &mut BTreeMap<u32, String>) {
 fn children_of(parent: u32) -> Vec<Process> {
     let entries = fs::read_dir("/proc").into_iter().flatten().flatten();
     let pids = entries.filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok());
-    pids.filter_map(|pid| fs::read_to_string(format!("/proc/{pid}/stat")).ok())
-        .filter_map(|stat| process(&stat))
+    pids.filter_map(|pid| fs::read(format!("/proc/{pid}/stat")).ok())
+        .filter_map(|stat| process(&String::from_utf8_lossy(&stat)))
         .filter(|process| process.parent == parent)
         .collect()
 }

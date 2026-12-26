@@ -1,10 +1,10 @@
 //! What is in memory: the samples not yet written, and the coarser points being made of them.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
 use std::io;
 
 use super::block::{Block, LEVELS, Stat, decode, read_names, start_of};
+use super::plain;
 use super::segment::{NAMES, POINTS, records};
 use super::store::{Store, Written};
 use crate::api::SAMPLE_INTERVAL_S;
@@ -12,6 +12,11 @@ use crate::series::SeriesId;
 
 /// The most rows of each level kept while they cannot be written.
 const MOST_ROWS: [usize; 4] = [360, 240, 96, 96];
+/// The points of one series in one stretch of a level. A figure that comes and goes makes one at
+/// each return: without a limit the coarse levels would be as dense as the samples.
+const MOST_PIECES: u32 = 16;
+/// A level that holds more points than this is written before its time.
+const MOST_POINTS: usize = 100_000;
 /// The unsynchronised samples kept in memory: one hour.
 const MOST_UNSYNCED: usize = 360;
 /// A series whose samples are further apart than this had a pause: one and a half intervals.
@@ -26,6 +31,8 @@ struct Sum {
     count: u32,
     min: f64,
     max: f64,
+    /// The points of this series that a pause has ended before, in the same stretch.
+    before: u32,
 }
 
 impl Sum {
@@ -37,6 +44,7 @@ impl Sum {
             count: 1,
             min: value,
             max: value,
+            before: 0,
         }
     }
 
@@ -104,8 +112,16 @@ impl Rollup {
         match self.sums.get_mut(id) {
             Some(sum) if time - sum.last <= LONGEST_STEP_S => sum.add(time, value),
             Some(sum) => {
-                let ended = std::mem::replace(sum, Sum::of(time, value));
-                self.ended.push((id.clone(), ended));
+                let before = sum.before + 1;
+                let next = Sum {
+                    before,
+                    ..Sum::of(time, value)
+                };
+                let ended = std::mem::replace(sum, next);
+                // The last point always stays, so one fewer of those before it.
+                if before < MOST_PIECES {
+                    self.ended.push((id.clone(), ended));
+                }
             }
             None => {
                 self.sums.insert(id.clone(), Sum::of(time, value));
@@ -134,6 +150,13 @@ impl Rollup {
         self.pending = pending;
         self.sums.clear();
         self.ended.clear();
+    }
+
+    /// Drops the older half of too many points: while replaying, nothing can be written.
+    fn shed(&mut self) {
+        if self.pending.points() > MOST_POINTS {
+            self.pending.keep_newest(self.pending.times.len() / 2);
+        }
     }
 
     /// The points not yet written, the open ones among them, of these series.
@@ -219,7 +242,7 @@ impl Memory {
     }
 
     /// Takes the blocks to write: the samples, and each coarser level that has waited its time
-    /// (all of them when `everything`).
+    /// or holds too much (all of them when `everything`).
     pub fn take_due(&mut self, everything: bool) -> [Block; 4] {
         let mut due: [Block; 4] = Default::default();
         due[0] = std::mem::take(&mut self.pending);
@@ -227,7 +250,8 @@ impl Memory {
             let level = LEVELS[index + 1];
             let waited = rollup.pending.span();
             let waited = waited.map(|(first, last)| last - first + level.bucket_s);
-            if everything || waited.is_some_and(|w| w >= level.write_every_s) {
+            let full = rollup.pending.points() > MOST_POINTS;
+            if everything || full || waited.is_some_and(|w| w >= level.write_every_s) {
                 due[index + 1] = std::mem::take(&mut rollup.pending);
             }
         }
@@ -269,7 +293,7 @@ impl Memory {
 
     fn replay(&mut self, samples: &[Written], from: i64) -> io::Result<()> {
         for file in samples.iter().filter(|f| f.span.1 >= from) {
-            let bytes = fs::read(&file.path)?;
+            let bytes = plain::read(&file.path)?;
             let mut names = HashMap::new();
             for found in records(&bytes).filter(|r| r.intact()) {
                 if found.kind == NAMES {
@@ -280,6 +304,7 @@ impl Memory {
                             rollup.add(time, finite(&values));
                         }
                     }
+                    self.rollups.iter_mut().for_each(Rollup::shed);
                 }
             }
         }

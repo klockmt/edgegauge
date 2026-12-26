@@ -83,8 +83,8 @@ journalctl -b | grep 'configures an IP firewall'
 ```
 
 If it prints the warning, the filter is not applied (`CONFIG_CGROUP_BPF` missing). The agent still
-listens on the tailnet's addresses only, but a neighbour on the same network could then reach them by
-routing to them through this machine.
+takes connections only from Tailscale's interface and from this machine, but a plugin could then
+reach any address.
 
 ## Update
 

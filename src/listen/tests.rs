@@ -94,12 +94,18 @@ async fn until(address: &str, port: u16, wanted: Option<&str>) {
 
 const OK: Option<&str> = Some("HTTP/1.1 200 OK");
 
+/// The interface that has the fake tailnet's addresses.
+const LOOPBACK: Side = Side {
+    interface: "lo",
+    this_machine: false,
+};
+
 /// Follows the fake tailnet until the returned guard is dropped.
 fn following(tailnet: &FakeTailnet, port: u16) -> Open {
     let mut tailnet = tailnet.clone();
     let every = Duration::from_millis(5);
     Open(tokio::spawn(async move {
-        follow(&mut tailnet, port, Arc::new(service()), every).await;
+        follow(&mut tailnet, &[LOOPBACK], port, Arc::new(service()), every).await;
     }))
 }
 
@@ -210,10 +216,22 @@ async fn takes_a_given_address_at_once_and_a_tailnet_one_later() {
     assert!(error.starts_with("listen on 192.0.2.1:0: "), "{error}");
 }
 
+/// Both sides of an address have the same port, and each takes only what arrives on its interface.
+#[tokio::test]
+async fn listens_on_an_address_once_for_each_interface() {
+    let reserved = reserve();
+    let address = SocketAddr::new("127.0.7.4".parse().unwrap(), reserved.port);
+    let _loopback = bind(address, Some("lo")).unwrap();
+    let error = bind(address, None).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::AddrInUse);
+    let error = bind(address, Some("absent0")).unwrap_err();
+    assert!(error.to_string().contains("No such device"), "{error}");
+}
+
 /// What a client does not read waits in the kernel, in the service's memory.
 #[tokio::test]
 async fn keeps_little_of_an_unread_answer_in_the_kernel() {
-    let listener = bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
+    let listener = bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
     let address = listener.local_addr().unwrap();
     let _client = TcpStream::connect(address).await.unwrap();
     let (accepted, _) = listener.accept().await.unwrap();

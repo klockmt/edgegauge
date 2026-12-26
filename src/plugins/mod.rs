@@ -168,10 +168,15 @@ impl Plugins {
     async fn run_all(&mut self, sources: Vec<Source>, now: SystemTime) -> Vec<(PathBuf, Ran)> {
         let mut running = JoinSet::new();
         let mut outcomes = Vec::new();
-        for Source { path, channel } in sources {
+        for source in sources {
+            let Source {
+                path,
+                target,
+                channel,
+            } = source;
             let ran = match channel {
-                Channel::Exec => self.start(&path, outcomes.len(), &mut running),
-                Channel::Metrics => file::read(&path, now, self.agent_uid, self.limits.max_bytes),
+                Channel::Exec => self.start(&path, target, outcomes.len(), &mut running),
+                Channel::Metrics => file::read(&target, now, self.agent_uid, self.limits.max_bytes),
             };
             outcomes.push((path, ran));
         }
@@ -185,10 +190,11 @@ impl Plugins {
         outcomes
     }
 
-    /// Starts a run that will replace what is returned here at `index`.
+    /// Starts a run of `program` that will replace what is returned here at `index`.
     fn start(
         &mut self,
         path: &Path,
+        program: PathBuf,
         index: usize,
         running: &mut JoinSet<(usize, exec::Run)>,
     ) -> Ran {
@@ -196,7 +202,7 @@ impl Plugins {
             let why = "its last run has not ended, though killed".to_owned();
             return Ran::failed(PluginFailure::Timeout, why);
         }
-        let (program, limits) = (path.to_owned(), self.limits);
+        let limits = self.limits;
         running.spawn(async move { (index, exec::run(program, limits).await) });
         Ran::failed(PluginFailure::ExitStatus, "the run was lost".to_owned())
     }

@@ -2,7 +2,7 @@
 //! up the agent's descriptors or memory, or keep the owner's page out.
 
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -45,6 +45,23 @@ pub struct Limits {
     pub life: Duration,
     /// How long it has for that. A client that does not read is cut here.
     pub grace: Duration,
+}
+
+/// How the clients of a listener are told apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clients {
+    ByAddress,
+    /// All together have the share of one.
+    One,
+}
+
+impl Clients {
+    fn counted_as(self, peer: IpAddr) -> IpAddr {
+        match self {
+            Clients::ByAddress => peer,
+            Clients::One => Ipv4Addr::LOCALHOST.into(),
+        }
+    }
 }
 
 /// The connections open now, on every address together.
@@ -118,11 +135,11 @@ impl Drop for Pass {
 
 /// Accepts for as long as it is polled. A connection over the limits is closed at once rather
 /// than left waiting, where it would stand in front of the owner's.
-pub async fn serve(listener: TcpListener, router: Router, gate: Arc<Gate>) {
+pub async fn serve(listener: TcpListener, router: Router, gate: Arc<Gate>, clients: Clients) {
     loop {
         match listener.accept().await {
             Ok((stream, peer)) => {
-                if let Some(pass) = gate.enter(peer.ip()) {
+                if let Some(pass) = gate.enter(clients.counted_as(peer.ip())) {
                     tokio::spawn(answer(stream, router.clone(), pass));
                 }
             }

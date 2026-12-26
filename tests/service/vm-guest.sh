@@ -46,26 +46,36 @@ answer() {
 	curl -s -m 10 "$status_url"
 }
 
+# The interface is a cable to a machine of the tailnet, in a network namespace of its own.
 tailnet_up() {
-	ip link add tailscale0 type dummy
+	ip netns add peer
+	ip link add tailscale0 type veth peer name tailnet1 netns peer
 	ip addr add $tailnet4/32 dev tailscale0
 	ip addr add $tailnet6/128 dev tailscale0 nodad
 	ip link set tailscale0 up
+	ip -n peer addr add 100.64.0.20/32 dev tailnet1 && ip -n peer addr add fd7a:115c:a1e0::20/128 dev tailnet1 nodad
+	ip -n peer link set lo up && ip -n peer link set tailnet1 up
+	ip -n peer route add $tailnet4 dev tailnet1 src 100.64.0.20
+	ip -n peer -6 route add $tailnet6 dev tailnet1 src fd7a:115c:a1e0::20
+	ip route add 100.64.0.20 dev tailscale0 && ip -6 route add fd7a:115c:a1e0::20 dev tailscale0
 }
 
-# A neighbour on a cable, with an address of the tailnet and one of a LAN, for both IP families.
+# The same machine is a LAN neighbour too, on a second cable. One of its addresses there is of the
+# tailnet's range, as a carrier may hand out.
 peer_up() {
-	ip netns add peer
 	ip link add veth0 type veth peer name veth1 netns peer
 	ip addr add 10.99.0.1/24 dev veth0 && ip addr add fd99::1/64 dev veth0 nodad
 	ip link set veth0 up
-	for address in 10.99.0.2/24 100.64.0.20/32 192.168.50.2/32; do ip -n peer addr add $address dev veth1; done
-	for address in fd99::2/64 fd7a:115c:a1e0::20/128 fd00:50::2/128; do ip -n peer addr add $address dev veth1 nodad; done
-	ip -n peer link set lo up && ip -n peer link set veth1 up
-	ip -n peer route add $tailnet4 via 10.99.0.1 && ip -n peer -6 route add $tailnet6 via fd99::1
-	ip route add 100.64.0.20 via 10.99.0.2 && ip route add 192.168.50.2 via 10.99.0.2
-	ip -6 route add fd7a:115c:a1e0::20 via fd99::2 && ip -6 route add fd00:50::2 via fd99::2
+	for address in 10.99.0.2/24 100.64.0.21/32 192.168.50.2/32; do ip -n peer addr add $address dev veth1; done
+	for address in fd99::2/64 fd00:50::2/128; do ip -n peer addr add $address dev veth1 nodad; done
+	ip -n peer link set veth1 up
+	ip -n peer route add $tailnet4 via 10.99.0.1 table 50 && ip -n peer -6 route add $tailnet6 via fd99::1 table 50
+	for address in 100.64.0.21 192.168.50.2; do
+		ip -n peer rule add from $address table 50 && ip route add $address via 10.99.0.2
+	done
+	ip -n peer -6 rule add from fd00:50::2 table 50 && ip -6 route add fd00:50::2 via fd99::2
 	sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.veth0.rp_filter=0
+	ip netns exec peer sysctl -qw net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.veth1.rp_filter=0
 }
 
 # from_peer <source> <url>
@@ -132,15 +142,32 @@ by_hand() {
 	kill $! && wait $!
 }
 
-# Without the firewall only the unit's IPAddressDeny= stands. A copy run by hand shows that the
+# Without the firewall the unit's IPAddressDeny= and the listener's interface stand. A copy run by hand shows that the
 # path is open to whoever is not filtered.
 filtered() {
 	systemctl stop firewalld
 	by_hand $tailnet4 192.168.50.2 "http://$tailnet4:8471/healthz"
+	by_hand $tailnet4 100.64.0.21 "http://$tailnet4:8471/healthz"
 	by_hand $tailnet6 fd00:50::2 "http://[$tailnet6]:8471/healthz"
 	check 'the service filter lets the tailnet in' 'from_peer 100.64.0.20 $status_url'
 	check 'and drops a LAN neighbour' '! from_peer 192.168.50.2 $status_url'
+	check 'and one with an address of the tailnet range' '! from_peer 100.64.0.21 $status_url'
 	check 'and one over IPv6' '! from_peer fd00:50::2 "http://[$tailnet6]:8470/healthz"'
+	unfiltered
+}
+
+# The interface alone, as on a kernel that does not apply the filter.
+unfiltered() {
+	systemctl set-property --runtime edgegauge IPAddressAllow=any
+	check 'with the filter off, the tailnet is let in' 'from_peer 100.64.0.20 $status_url'
+	check 'and a LAN neighbour is still kept out' '! from_peer 192.168.50.2 $status_url'
+	check 'also over IPv6' '! from_peer fd00:50::2 "http://[$tailnet6]:8470/healthz"'
+	check 'this machine reaches its own address' 'curl -gsf -m 4 $status_url && curl -gsf -m 4 "http://[$tailnet6]:8470/healthz"'
+	rm -r /run/systemd/system.control/edgegauge.service.d && systemctl daemon-reload
+	# The filter in force is put in place anew only at a start.
+	systemctl restart edgegauge
+	eventually 12 'it is back with the filter' 'curl -gsf $status_url'
+	check 'the filter is back' '! systemctl show -p IPAddressAllow --value edgegauge | grep -q "0.0.0.0/0"'
 }
 
 # What the unit keeps from the agent: tailscaled's socket, and a dump of its memory.

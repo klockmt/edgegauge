@@ -30,6 +30,7 @@ struct Line<'a> {
     top: &'a str,
     subvolume: Option<&'a str>,
     point: String,
+    kind: &'a str,
     source: &'a str,
     read_only: bool,
 }
@@ -41,7 +42,8 @@ impl<'a> Line<'a> {
         let number = mount.nth(2)?;
         let top = mount.next()?;
         let point = unescaped(mount.next()?);
-        let mut filesystem = filesystem.split(' ').skip(1);
+        let mut filesystem = filesystem.split(' ');
+        let kind = filesystem.next()?;
         let source = filesystem.next()?;
         let mut options = filesystem.next()?.split(',');
         let read_only = options.clone().any(|option| option == "ro");
@@ -51,9 +53,17 @@ impl<'a> Line<'a> {
             top,
             subvolume,
             point,
+            kind,
             source,
             read_only,
         })
+    }
+
+    /// Of a block device, and not of a user's own program: that one names any source it likes,
+    /// and could leave a question about its size unanswered for ever.
+    fn is_disk(&self) -> bool {
+        let by_a_program = self.kind == "fuse" || self.kind.starts_with("fuse.");
+        self.source.starts_with("/dev/") && !by_a_program
     }
 }
 
@@ -61,7 +71,7 @@ impl<'a> Line<'a> {
 /// subvolumes are the same disk. A mount hidden under a later one does not count.
 pub fn block_devices(mountinfo: &str) -> Vec<Mounted> {
     let mut devices: BTreeMap<&str, Mounted> = BTreeMap::new();
-    let real = visible(mountinfo).filter(|l| l.source.starts_with("/dev/"));
+    let real = visible(mountinfo).filter(Line::is_disk);
     for line in real {
         let device = devices.entry(line.number).or_insert_with(|| Mounted {
             number: line.number.to_owned(),
@@ -78,7 +88,7 @@ pub fn block_devices(mountinfo: &str) -> Vec<Mounted> {
 /// somewhere else is left out: the agent's own sandbox makes such mounts, which only it sees.
 pub fn whole(mountinfo: &str) -> Vec<Mount> {
     let is_whole = |l: &Line| l.top == l.subvolume.unwrap_or("/");
-    let real = visible(mountinfo).filter(|l| l.source.starts_with("/dev/") && is_whole(l));
+    let real = visible(mountinfo).filter(|l| l.is_disk() && is_whole(l));
     let mount = |l: Line| Mount {
         number: l.number.to_owned(),
         source: l.source.to_owned(),
@@ -150,6 +160,22 @@ mod tests {
     fn leaves_out_a_directory_mounted_elsewhere() {
         let points: Vec<String> = whole(MOUNTS).into_iter().map(|m| m.point).collect();
         assert_eq!(points, ["/", "/usr", "/boot", "/home"]);
+    }
+
+    /// Any user may mount these where fusermount is installed, naming any source: their program
+    /// answers `statvfs` whenever it likes. `fuseblk` takes root.
+    #[test]
+    fn leaves_out_what_a_user_can_mount() {
+        let mounts = "\
+            30 21 0:40 / /media/x rw - fuse /dev/sda9 rw,user_id=1000\n\
+            31 21 0:41 / /media/y rw - fuse.sshfs /dev/sda9 rw,user_id=1000\n\
+            32 21 8:2 / /media/ntfs rw - fuseblk /dev/sda2 rw\n";
+        let points: Vec<_> = block_devices(mounts)
+            .into_iter()
+            .map(|d| d.points)
+            .collect();
+        assert_eq!(points, [["/media/ntfs"]]);
+        assert_eq!(whole(mounts).len(), 1);
     }
 
     #[test]

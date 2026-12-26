@@ -50,6 +50,27 @@ pub enum SeriesId {
     Plugin { plugin: String, item: String },
 }
 
+impl SeriesId {
+    /// The mount this is a figure of, if it is one of a disk.
+    pub(crate) fn mount(&self) -> Option<&str> {
+        match self {
+            SeriesId::DiskUsedBytes(mount)
+            | SeriesId::DiskReadBytesPerS(mount)
+            | SeriesId::DiskWriteBytesPerS(mount) => Some(mount),
+            _ => None,
+        }
+    }
+
+    /// Whether the text of this id gives the id again. The kernel lets a mount's name be longer
+    /// than an id's, and hold a newline.
+    pub(crate) fn reads_back(&self) -> bool {
+        match self {
+            SeriesId::TemperatureC(name) => is_text(name),
+            _ => self.mount().is_none_or(is_text),
+        }
+    }
+}
+
 /// A text that is not one of the ids above. It does not repeat the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnknownSeries;
@@ -98,6 +119,11 @@ fn whole(name: &str) -> Option<SeriesId> {
     })
 }
 
+/// Whether an id can hold this mount or sensor name.
+fn is_text(subject: &str) -> bool {
+    (1..=255).contains(&subject.len()) && !subject.chars().any(char::is_control)
+}
+
 /// The ids that name one thing after a colon: a core, a mount or a sensor.
 fn of_subject(name: &str, subject: &str) -> Option<SeriesId> {
     let core = || {
@@ -106,10 +132,7 @@ fn of_subject(name: &str, subject: &str) -> Option<SeriesId> {
             .ok()
             .filter(|n: &u32| n.to_string() == subject)
     };
-    let text = || {
-        let plain = (1..=255).contains(&subject.len()) && !subject.chars().any(char::is_control);
-        plain.then(|| subject.to_owned())
-    };
+    let text = || is_text(subject).then(|| subject.to_owned());
     match name {
         "cpu.cores.usage_pct" => core().map(SeriesId::CoreUsagePct),
         "cpu.cores.frequency_mhz" => core().map(SeriesId::CoreFrequencyMhz),

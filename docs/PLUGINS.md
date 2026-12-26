@@ -118,6 +118,9 @@ the current local day. Each result shows up as one more item of the plugin.
 The result is `null` while there is no history or the clock is not synchronised. Only measured time
 counts: across a gap a sample stands for one interval, so a day with holes adds up to less.
 
+A sum that names other items than before is read anew at most every 5 minutes, and is `null` until
+then.
+
 With `while`, only the moments at which that boolean item is `true` count. Above the limit is not
 always worth counting: a battery resting at 82 % with a limit of 80 % is fine, one still charging
 there is not.
@@ -213,8 +216,10 @@ Refused with a log line, because someone else could write what would run:
 
 - a file or directory that its group or others can write to (an ACL that grants writing counts);
 - one owned by neither root nor the user the agent runs as;
-- a symbolic link whose target, or the target's directory, fails these rules, or that leads
-  nowhere. Links that pass are followed, so a package may link into its own directory;
+- a symbolic link whose target, or any directory on the way to it, fails these rules, or that leads
+  nowhere. A directory above the target's may be a sticky one, such as `/tmp`. Links that pass are
+  followed, so a package may link into its own directory; the program is started by the target's
+  path, so its `$0` is not the link's name;
 - anything that is not a regular file.
 
 The directories above the configured one are not checked: keep them writable by root only, as
@@ -430,8 +435,9 @@ its sandbox. A plugin there:
 - cannot read what only root or a group may read: most logs, the journal, other users' files;
 - has no devices: `/dev` holds only `null`, `zero`, `random` and the like, so no watchdog and no
   block device;
-- sees the file system read-only, with a `/tmp` of its own and home directories not writable. It
-  can write where the agent can, which includes the history: leave that alone;
+- sees the file system read-only, with a `/tmp` of its own and home directories not writable.
+  That `/tmp` is in the service's memory: keep little there. The plugin is the same user as the
+  agent, so it could change the history or stop the agent: install only programs you trust;
 - reaches this machine (`127.0.0.1`, `::1`) and the tailnet, and no other address; a name resolves
   only through a resolver on this machine or in the tailnet;
 - does not see `/run/tailscale`, so the `tailscale` command has no answer there;

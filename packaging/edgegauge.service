@@ -5,7 +5,8 @@ Description=edgegauge, read-only monitoring agent
 Type=exec
 # Found in /usr/local/bin (installed by hand) or /usr/bin (packaged).
 ExecStart=edgegauge serve --address tailnet --config /etc/edgegauge/config.toml
-Restart=on-failure
+# Also after a clean end: a plugin runs as the same user and can send it SIGTERM.
+Restart=always
 RestartSec=5s
 # SIGTERM writes the history's last block.
 TimeoutStopSec=30s
@@ -19,8 +20,12 @@ UMask=0077
 # The agent and its plugins together.
 MemoryHigh=96M
 MemoryMax=128M
+# What is swapped out is not counted above.
+MemorySwapMax=0
 TasksMax=128
 CPUQuota=50%
+# The machine's other services go first at the disk, where the kernel can tell them apart.
+IOWeight=20
 # A plugin that is killed for memory is reported as failed; the agent goes on.
 OOMPolicy=continue
 
@@ -31,7 +36,9 @@ AmbientCapabilities=
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only
-PrivateTmp=yes
+# In the service's memory, where MemoryMax= bounds it, and not on the host's disk. systemd before 257
+# does not know the word and keeps them on the disk, as DynamicUser= does.
+PrivateTmp=disconnected
 PrivateDevices=yes
 ProtectClock=yes
 ProtectHostname=yes

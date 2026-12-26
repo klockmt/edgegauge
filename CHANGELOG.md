@@ -106,6 +106,29 @@ All notable changes to this project are written here, in the form of
 - An adapter named after its MAC address (`enx001122334455`) is shown as `enx`, in the interfaces
   and in a temperature sensor named after it, so that no MAC address reaches the API or the page.
   The network's history is not affected: its series carry no interface name.
+- A filesystem that a user mounted with FUSE is not listed or measured: its program could name any
+  device as its source, and stop the agent by never answering about its size.
+- The history takes 64 mounts while the agent runs, as it already limits what plugins may name:
+  mounts under ever new names pushed out the other figures and filled the memory.
+- A mount or sensor whose name the history's files could not give back is not recorded, and a file
+  with a name this version cannot read is not continued: after a restart another series could get
+  the same number, and their figures were mixed.
+- Figures that come and go at every sample no longer fill the memory: a series gives at most 16
+  points to one stretch of a coarser level, and a level that holds many is written early.
+- What a plugin leaves in the place of a history file, such as a pipe or a file larger than the
+  memory, no longer stops the agent, now or at its next start.
+- A process that a plugin leaves behind is ended also when its name is not valid UTF-8.
+- The service takes connections only from Tailscale's interface and from the machine itself. Before,
+  a neighbour on the LAN could route to the tailnet's address where the kernel does not apply the
+  unit's address filter, or when it had an address of the same range (`100.64.0.0/10`).
+- The connections a machine makes to its own agent share one limit, whatever address they come from.
+- A plugin's link is refused when somebody else can write to any directory on its way, not only the
+  target's, and what is run is the file that was checked.
+- A plugin that changes what its sums refer to at every sample no longer has the whole day read from
+  the disk each time: a changed sum is read anew at most every 5 minutes.
+- The service: it starts again also after a clean end that nobody asked for, as a plugin can send it
+  SIGTERM; it uses no swap; `/tmp` counts in its memory instead of filling the disk (systemd 257 or
+  later); and other services go first at the disk.
 
 ### Fixed
 

@@ -11,7 +11,7 @@ use crate::listen::Addresses;
 
 // shortcut: a tailscaled started with `--tun` uses another name and is not found; add a
 // configuration key when a machine needs that.
-const INTERFACE: &str = "tailscale0";
+pub(crate) const INTERFACE: &str = "tailscale0";
 
 /// The addresses of the interface Tailscale made.
 #[derive(Debug, Default)]

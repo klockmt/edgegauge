@@ -131,6 +131,27 @@ fn follows_a_link_only_into_a_trusted_directory() {
     assert!(found.refused[1].why.starts_with("cannot follow the link"));
 }
 
+/// Whoever may rename a directory on the way decides what is run.
+#[test]
+fn refuses_a_link_that_passes_through_an_open_directory() {
+    let (plugins, open, trusted) = (dir("links2"), dir("open2"), dir("trusted2"));
+    let inner = open.path().join("inner");
+    fs::create_dir(&inner).unwrap();
+    chmod(&inner, 0o755);
+    script(&trusted, "good", "true");
+    fs::copy(trusted.path().join("good"), inner.join("tool")).unwrap();
+    symlink(trusted.path().join("good"), open.path().join("hop")).unwrap();
+    symlink(trusted.path(), open.path().join("way")).unwrap();
+    chmod(open.path(), 0o777);
+    symlink(inner.join("tool"), plugins.path().join("a")).unwrap();
+    symlink(open.path().join("hop"), plugins.path().join("b")).unwrap();
+    symlink(open.path().join("way/good"), plugins.path().join("c")).unwrap();
+    symlink(trusted.path().join("good"), plugins.path().join("d")).unwrap();
+    let found = find(&settings(&[plugins.path()], &[]), agent_uid());
+    assert_eq!(names_of(&found.sources), ["d"]);
+    assert_eq!(found.refused.len(), 3, "{:?}", found.refused);
+}
+
 #[test]
 fn reads_no_more_than_the_limit() {
     let dir = dir("many");
