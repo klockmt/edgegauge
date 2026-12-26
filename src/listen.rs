@@ -1,5 +1,9 @@
 //! Where the server listens: one address from the command line, or the tailnet's addresses, which
 //! come and go with tailscaled. Never anything else: with no address, nothing listens.
+//!
+//! Linux answers for an address on every interface, so a neighbour on the LAN could reach the
+//! tailnet's by routing to it through this machine. Each tailnet listener is therefore bound to an
+//! interface too: Tailscale's, and the loopback, where this machine's own connections arrive.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, ErrorKind};
@@ -13,7 +17,7 @@ use tokio::time::MissedTickBehavior;
 
 use crate::cli::Listen;
 use crate::log;
-use crate::server::connections::{self, Gate};
+use crate::server::connections::{self, Clients, Gate};
 use crate::server::{self, AllowedHosts, Source};
 use crate::tailnet::Tailnet;
 
@@ -31,6 +35,26 @@ pub trait Addresses: Send {
     fn current(&mut self) -> io::Result<BTreeSet<IpAddr>>;
 }
 
+/// Where connections to a tailnet address are taken from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Side {
+    interface: &'static str,
+    /// Whether all that comes is this machine's: then it is one client, whatever address it shows.
+    /// Any user may connect from each address of `127/8`, and would have a share for each.
+    this_machine: bool,
+}
+
+const SIDES: [Side; 2] = [
+    Side {
+        interface: crate::tailnet::INTERFACE,
+        this_machine: false,
+    },
+    Side {
+        interface: "lo",
+        this_machine: true,
+    },
+];
+
 /// What is served, the same on every address.
 pub struct Service<S> {
     pub source: Arc<S>,
@@ -39,12 +63,15 @@ pub struct Service<S> {
 }
 
 impl<S: Source> Service<S> {
-    async fn serve_on(&self, listener: TcpListener) -> io::Result<()> {
+    async fn serve_on(&self, listener: TcpListener, clients: Clients) -> io::Result<()> {
         let address = listener.local_addr()?;
         let hosts = AllowedHosts::new(address.ip());
-        log::info("listening", &address);
+        // Once for an address of two listeners.
+        if clients == Clients::ByAddress {
+            log::info("listening", &address);
+        }
         let router = server::router(self.source.clone(), hosts);
-        connections::serve(listener, router, self.gate.clone()).await;
+        connections::serve(listener, router, self.gate.clone(), clients).await;
         Ok(())
     }
 }
@@ -61,29 +88,29 @@ impl Door {
     /// Takes a given address at once, so that a port in use stops the start.
     pub async fn at(listen: Listen, port: u16) -> io::Result<Door> {
         match listen {
-            Listen::One(address) => Ok(Door::Open(bind(SocketAddr::new(address, port)).await?)),
+            Listen::One(address) => Ok(Door::Open(bind(SocketAddr::new(address, port), None)?)),
             Listen::Tailnet => Ok(Door::Tailnet(port)),
         }
     }
 
     pub async fn answer<S: Source>(self, service: Service<S>) -> io::Result<()> {
         match self {
-            Door::Open(listener) => service.serve_on(listener).await,
+            Door::Open(listener) => service.serve_on(listener, Clients::ByAddress).await,
             Door::Tailnet(port) => {
-                follow(&mut Tailnet, port, Arc::new(service), LOOK_EVERY).await;
+                follow(&mut Tailnet, &SIDES, port, Arc::new(service), LOOK_EVERY).await;
                 Ok(())
             }
         }
     }
 }
 
-async fn bind(address: SocketAddr) -> io::Result<TcpListener> {
-    let listener = listener(address);
+fn bind(address: SocketAddr, interface: Option<&str>) -> io::Result<TcpListener> {
+    let listener = listener(address, interface);
     listener.map_err(|e| io::Error::new(e.kind(), format!("listen on {address}: {e}")))
 }
 
 /// Accepted connections take the buffer's size after their listener.
-fn listener(address: SocketAddr) -> io::Result<TcpListener> {
+fn listener(address: SocketAddr, interface: Option<&str>) -> io::Result<TcpListener> {
     let socket = match address {
         SocketAddr::V4(_) => TcpSocket::new_v4()?,
         SocketAddr::V6(_) => TcpSocket::new_v6()?,
@@ -91,11 +118,12 @@ fn listener(address: SocketAddr) -> io::Result<TcpListener> {
     // So that a restart can take the port while its old connections are still closing.
     socket.set_reuseaddr(true)?;
     socket.set_send_buffer_size(SEND_BUFFER)?;
+    socket.bind_device(interface.map(str::as_bytes))?;
     socket.bind(address)?;
     socket.listen(BACKLOG)
 }
 
-/// The server of one address, closed when dropped.
+/// The servers of one address on one side, closed when dropped.
 struct Open(JoinHandle<()>);
 
 impl Drop for Open {
@@ -107,7 +135,7 @@ impl Drop for Open {
 /// What is listened on, and what could not be.
 #[derive(Default)]
 struct Following {
-    open: BTreeMap<IpAddr, Open>,
+    open: BTreeMap<(IpAddr, Side), Open>,
     /// Addresses whose port another program holds.
     taken: BTreeSet<IpAddr>,
     /// Whether it was said that there is no address, until there is one again.
@@ -118,6 +146,7 @@ struct Following {
 /// now is tried again at the next look, and the sampling goes on meanwhile.
 async fn follow<S: Source>(
     addresses: &mut dyn Addresses,
+    sides: &[Side],
     port: u16,
     service: Arc<Service<S>>,
     every: Duration,
@@ -130,7 +159,9 @@ async fn follow<S: Source>(
         if let Some(wanted) = read(addresses) {
             following.close_gone(&wanted);
             following.say_waiting(&wanted);
-            following.open_new(&wanted, port, &service).await;
+            for side in sides {
+                following.open_new(&wanted, *side, port, &service);
+            }
         }
     }
 }
@@ -152,29 +183,31 @@ impl Following {
 
     fn close_gone(&mut self, wanted: &BTreeSet<IpAddr>) {
         self.taken.retain(|address| wanted.contains(address));
-        self.open.retain(|address, _| {
+        self.open.retain(|(address, side), _| {
             let kept = wanted.contains(address);
-            if !kept {
+            if !kept && !side.this_machine {
                 log::info("stopped_listening", address);
             }
             kept
         });
     }
 
-    async fn open_new<S: Source>(
+    fn open_new<S: Source>(
         &mut self,
         wanted: &BTreeSet<IpAddr>,
+        side: Side,
         port: u16,
         service: &Arc<Service<S>>,
     ) {
         for &address in wanted {
-            if self.open.contains_key(&address) {
+            if self.open.contains_key(&(address, side)) {
                 continue;
             }
-            match bind(SocketAddr::new(address, port)).await {
+            match bind(SocketAddr::new(address, port), Some(side.interface)) {
                 Ok(listener) => {
                     self.taken.remove(&address);
-                    self.open.insert(address, spawn(listener, service.clone()));
+                    let server = spawn(listener, side, service.clone());
+                    self.open.insert((address, side), server);
                 }
                 Err(error) => self.not_had(address, &error),
             }
@@ -190,9 +223,13 @@ impl Following {
     }
 }
 
-fn spawn<S: Source>(listener: TcpListener, service: Arc<Service<S>>) -> Open {
+fn spawn<S: Source>(listener: TcpListener, side: Side, service: Arc<Service<S>>) -> Open {
+    let clients = match side.this_machine {
+        true => Clients::One,
+        false => Clients::ByAddress,
+    };
     Open(tokio::spawn(async move {
-        if let Err(error) = service.serve_on(listener).await {
+        if let Err(error) = service.serve_on(listener, clients).await {
             log::error("serve_failed", &error);
         }
     }))

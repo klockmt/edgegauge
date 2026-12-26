@@ -118,6 +118,10 @@ All notable changes to this project are written here, in the form of
 - What a plugin leaves in the place of a history file, such as a pipe or a file larger than the
   memory, no longer stops the agent, now or at its next start.
 - A process that a plugin leaves behind is ended also when its name is not valid UTF-8.
+- The service takes connections only from Tailscale's interface and from the machine itself. Before,
+  a neighbour on the LAN could route to the tailnet's address where the kernel does not apply the
+  unit's address filter, or when it had an address of the same range (`100.64.0.0/10`).
+- The connections a machine makes to its own agent share one limit, whatever address they come from.
 
 ### Fixed
 
