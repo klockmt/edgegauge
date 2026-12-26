@@ -1,4 +1,4 @@
-//! What the machine is: its names, versions, uptime and whether it is a phone.
+//! What the machine is: its names, versions, uptime and kind.
 
 use std::path::Path;
 
@@ -54,14 +54,31 @@ fn kind(root: &Path) -> MachineKind {
         .or_else(|| dmi_chassis(root));
     match chassis.as_deref() {
         Some("handset" | "tablet") => MachineKind::Phone,
+        Some("laptop" | "convertible") => MachineKind::Laptop,
+        Some("desktop") => MachineKind::Desktop,
         _ => MachineKind::Server,
     }
 }
 
-/// SMBIOS chassis types: 11 is hand held, 30 a tablet.
+/// The SMBIOS chassis types, under the words of `machine-info`.
 fn dmi_chassis(root: &Path) -> Option<String> {
-    let number: u8 = files::value(root, "sys/class/dmi/id/chassis_type")?;
-    matches!(number, 11 | 30).then(|| "handset".to_owned())
+    let word = match files::value(root, "sys/class/dmi/id/chassis_type")? {
+        11 => "handset",
+        30 => "tablet",
+        8 | 9 | 10 | 14 => "laptop",
+        31 | 32 => "convertible",
+        // Some hypervisors say desktop (3): a virtual machine is a server unless its owner says otherwise.
+        3..=7 | 13 | 35 | 36 if !is_virtual(root) => "desktop",
+        _ => return None,
+    };
+    Some(word.to_owned())
+}
+
+/// Told by the processor, on x86: the word `hypervisor` among its flags.
+fn is_virtual(root: &Path) -> bool {
+    let cpus = files::text(root, "proc/cpuinfo").unwrap_or_default();
+    let flags = cpus.lines().find(|l| l.starts_with("flags"));
+    flags.is_some_and(|l| l.split_whitespace().any(|flag| flag == "hypervisor"))
 }
 
 #[cfg(test)]
@@ -106,16 +123,34 @@ mod tests {
     }
 
     #[test]
-    fn knows_a_phone_by_its_device_tree_or_its_firmware() {
+    fn knows_the_kind_by_the_device_tree_or_the_firmware() {
         let tree = Tree::new();
         assert_eq!(kind(tree.root()), MachineKind::Server);
         tree.file("sys/firmware/devicetree/base/chassis-type", "handset\0");
         assert_eq!(kind(tree.root()), MachineKind::Phone);
         let pc = Tree::new();
-        pc.file("sys/class/dmi/id/chassis_type", "11\n");
-        assert_eq!(kind(pc.root()), MachineKind::Phone);
-        pc.file("sys/class/dmi/id/chassis_type", "10\n");
-        assert_eq!(kind(pc.root()), MachineKind::Server);
+        for (chassis, wanted) in [
+            ("11", MachineKind::Phone),
+            ("10", MachineKind::Laptop),
+            ("31", MachineKind::Laptop),
+            ("3", MachineKind::Desktop),
+            ("35", MachineKind::Desktop),
+            ("23", MachineKind::Server),
+            ("1", MachineKind::Server),
+        ] {
+            pc.file("sys/class/dmi/id/chassis_type", chassis);
+            assert_eq!(kind(pc.root()), wanted, "{chassis}");
+        }
+    }
+
+    #[test]
+    fn a_virtual_machine_that_says_desktop_is_a_server() {
+        let tree = Tree::new();
+        tree.file("sys/class/dmi/id/chassis_type", "3\n").file(
+            "proc/cpuinfo",
+            "processor\t: 0\nflags\t\t: fpu hypervisor lm\n",
+        );
+        assert_eq!(kind(tree.root()), MachineKind::Server);
     }
 
     #[test]

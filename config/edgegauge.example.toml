@@ -3,7 +3,7 @@
 
 [machine]
 # What is read from the machine can be replaced.
-# kind = "phone"        # or "server"
+# kind = "phone"        # or "laptop", "desktop" or "server"
 # name = "moto-g60"
 
 [thresholds]

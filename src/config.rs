@@ -184,6 +184,8 @@ fn percent(value: &Value) -> Option<u8> {
 fn kind(value: &Value) -> Option<Option<MachineKind>> {
     match value.as_str()? {
         "phone" => Some(Some(MachineKind::Phone)),
+        "laptop" => Some(Some(MachineKind::Laptop)),
+        "desktop" => Some(Some(MachineKind::Desktop)),
         "server" => Some(Some(MachineKind::Server)),
         _ => None,
     }
@@ -209,7 +211,8 @@ fn directories(value: &Value) -> Option<Vec<PathBuf>> {
 
 fn machine(root: &mut Table, out: &mut MachineSettings) -> Result<(), ConfigError> {
     let mut section = Section::take(root, "machine")?;
-    section.read("kind", &mut out.kind, "\"phone\" or \"server\"", kind)?;
+    let kinds = "\"phone\", \"laptop\", \"desktop\" or \"server\"";
+    section.read("kind", &mut out.kind, kinds, kind)?;
     section.read("name", &mut out.name, "a text", |v| text(v).map(Some))?;
     section.finish("kind, name")
 }

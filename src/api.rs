@@ -56,6 +56,8 @@ pub struct Status {
 #[serde(rename_all = "snake_case")]
 pub enum MachineKind {
     Phone,
+    Laptop,
+    Desktop,
     #[default]
     Server,
 }
