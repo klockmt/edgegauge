@@ -1,0 +1,3 @@
+#!/bin/sh
+# What edgegauge-update asks it.
+echo 100.64.0.7

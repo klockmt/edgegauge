@@ -1,0 +1,302 @@
+#!/usr/bin/env bash
+# Tests packaging/edgegauge-update and scripts/publish-update with real signatures, on a made-up
+# machine under a temporary directory: systemctl, curl, tailscale, ssh and sudo are fakes.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+# As root the updater takes no other root directory: it would change this machine.
+[ "$(id -u)" != 0 ] || { echo 'test-update: not as root' >&2 && exit 1; }
+work=$(mktemp -d)
+trap 'chmod -R u+w "$work"; rm -rf -- "$work"' EXIT
+export EDGEGAUGE_ROOT=$work/root PATH=$work/fakes:$PATH
+state=$EDGEGAUGE_ROOT/var/lib/edgegauge-update
+unit=$EDGEGAUGE_ROOT/etc/systemd/system/edgegauge.service
+arch=$(uname -m)
+
+die() {
+	echo "test-update: $1" >&2
+	[ ! -s "$work/log" ] || sed 's/^/  /' "$work/log" >&2
+	exit 1
+}
+
+fake() {
+	printf '#!/bin/sh\n%s\n' "$2" >"$work/fakes/$1"
+	chmod +x "$work/fakes/$1"
+}
+
+# "restart" runs whichever binary systemd would find; one that says "broken" answers nothing, and
+# one that says "restless" is another process each time it is asked for.
+# shellcheck disable=SC2016 # the fakes expand these
+fakes() {
+	mkdir -p "$work/fakes"
+	fake systemctl '
+case $1 in
+restart)
+	for at in "$EDGEGAUGE_ROOT/var/lib/edgegauge-update/bin" "$EDGEGAUGE_ROOT/usr/local/bin" "$EDGEGAUGE_ROOT/usr/bin"; do
+		[ -e "$at/edgegauge" ] || continue
+		for pid in 7 8; do
+			mkdir -p "$EDGEGAUGE_ROOT/proc/$pid"
+			cp "$at/edgegauge" "$EDGEGAUGE_ROOT/proc/$pid/exe"
+		done
+		exit 0
+	done
+	exit 1 ;;
+show)
+	grep -q restless "$EDGEGAUGE_ROOT/proc/7/exe" && [ -e "$EDGEGAUGE_ROOT/asked" ] && echo 8 && exit
+	touch "$EDGEGAUGE_ROOT/asked"
+	echo 7 ;;
+esac'
+	fake curl '! grep -q broken "$EDGEGAUGE_ROOT/proc/7/exe"'
+	fake tailscale 'echo 100.64.0.7'
+	fake sleep ':'
+	fake sudo 'exec "$@"'
+	fake ssh 'case $1 in -t | -n) shift ;; esac; [ "$1" != away ] || exit 255; shift; exec sh -c "$*"'
+}
+
+# One with edgegauge in its image, never updated.
+machine() {
+	[ ! -d "$EDGEGAUGE_ROOT" ] || chmod -R u+w "$EDGEGAUGE_ROOT"
+	rm -rf "$EDGEGAUGE_ROOT"
+	mkdir -p "$state" "$EDGEGAUGE_ROOT/usr/local/bin" "$EDGEGAUGE_ROOT/usr/bin" "$EDGEGAUGE_ROOT/etc/edgegauge"
+	echo 'port = 8470' >"$EDGEGAUGE_ROOT/etc/edgegauge/config.toml"
+	echo image >"$EDGEGAUGE_ROOT/usr/bin/edgegauge"
+	echo "edgegauge-update namespaces=\"edgegauge-update\" $(cat "$work/key.pub")" >"$state/signers"
+	systemctl restart
+}
+
+# bundle <published> <what the binary says> [key] [namespace]
+bundle() {
+	rm -rf "$work/in" "$work/files"
+	mkdir "$work/in" "$work/files"
+	echo "$2" >"$work/files/edgegauge-$arch"
+	echo "unit of $2" >"$work/files/edgegauge.service"
+	cp "$here/packaging/edgegauge-update" "$work/files/"
+	printf 'published=%s\nchannel=beta\ncommit=%s\n' "$1" "$2" >"$work/files/release"
+	tar -C "$work/files" -cf "$work/in/bundle.tar" .
+	ssh-keygen -q -Y sign -f "${3:-$work/key}" -n "${4:-edgegauge-update}" "$work/in/bundle.tar" 2>/dev/null
+}
+
+# updater <wanted exit status> <arguments>
+updater() {
+	local wanted=$1 status=0
+	shift
+	"${shell[@]}" "$here/packaging/edgegauge-update" "$@" >"$work/log" 2>&1 || status=$?
+	[ "$status" = "$wanted" ] || die "$*: exit $status, wanted $wanted"
+	[ ! -e "$state/staging" ] || die "$*: the staging directory was left behind"
+}
+
+runs() { [ "$(cat "$EDGEGAUGE_ROOT/proc/7/exe")" = "$1" ] || die "$1 is not what runs"; }
+logged() { grep -qF -e "$1" "$work/log" || die "not said: $1"; }
+
+updates_and_goes_back() {
+	machine
+	bundle 100 one
+	updater 0 install "$work/in"
+	runs one
+	[ "$(cat "$EDGEGAUGE_ROOT/usr/local/bin/edgegauge" "$unit")" = $'one\nunit of one' ] || die 'a file is not in place'
+	[ ! -e "$unit.d" ] || die 'a search path was set where /usr/local/bin can be written'
+	cmp -s "$state/edgegauge-update" "$here/packaging/edgegauge-update" || die 'the updater did not update itself'
+	updater 0 install "$work/in"
+	logged 'already at one'
+	bundle 200 two
+	updater 0 install "$work/in"
+	runs two
+	updater 0 back
+	runs one
+	updater 0 back
+	runs two
+}
+
+read_only_usr() {
+	machine
+	chmod a-w "$EDGEGAUGE_ROOT/usr/local/bin"
+	bundle 100 one
+	updater 0 install "$work/in"
+	runs one
+	grep -qxF "ExecSearchPath=$state/bin:/usr/local/bin:/usr/bin" "$unit.d/50-edgegauge-update.conf" || die 'no search path'
+	updater 0 back
+	runs image
+	[ ! -e "$unit" ] && [ ! -e "$state/bin/edgegauge" ] || die 'something hides the image after going back'
+}
+
+returns_by_itself() {
+	machine
+	bundle 100 one
+	updater 0 install "$work/in"
+	for bad in broken restless; do
+		rm -f "$EDGEGAUGE_ROOT/asked"
+		bundle 200 "$bad"
+		updater 1 install "$work/in"
+		runs one
+		logged 'the version from before is running again'
+		[ "$(cat "$unit" "$state/newest")" = $'unit of one\n100' ] || die "$bad left something behind"
+	done
+	bundle 150 two
+	updater 0 install "$work/in"
+	runs two
+}
+
+# A disk that fills up while the new files are written: the old binary must stay whole.
+full_disk() {
+	machine
+	bundle 100 one
+	updater 0 install "$work/in"
+	bundle 200 two
+	# shellcheck disable=SC2016
+	fake cp 'case $2 in *.new) echo cut >"$2"; exit 1 ;; esac; exec /usr/bin/cp "$@"'
+	updater 1 install "$work/in"
+	rm "$work/fakes/cp"
+	runs one
+	[ "$(cat "$EDGEGAUGE_ROOT/usr/local/bin/edgegauge")" = one ] || die 'the working binary was damaged'
+	[ -z "$(find "$EDGEGAUGE_ROOT" -name '*.new' -o -name '*.before')" ] || die 'files were left behind'
+}
+
+# The same when it fills up after the change: going back may not write.
+full_after_the_change() {
+	machine
+	bundle 100 one
+	updater 0 install "$work/in"
+	bundle 200 broken
+	# shellcheck disable=SC2016
+	fake cp 'grep -q broken "$EDGEGAUGE_ROOT/usr/local/bin/edgegauge" && exit 1; exec /usr/bin/cp "$@"'
+	# shellcheck disable=SC2016
+	fake systemctl "$(sed '1d; s#cp "$at#/usr/bin/cp "$at#' "$work/fakes/systemctl")"
+	updater 1 install "$work/in"
+	rm "$work/fakes/cp"
+	runs one
+}
+
+remembers_the_newest() {
+	machine
+	bundle 200 one
+	updater 0 install "$work/in"
+	: >"$state/newest"
+	updater 0 install "$work/in"
+	bundle 100 older
+	refused 'a newer version was installed'
+	[ "$(stat -c %a "$state/lock")" = 600 ] || die 'others can hold the lock'
+}
+
+refused() {
+	updater 1 install "$work/in"
+	logged "$1"
+}
+
+refuses() {
+	machine
+	updater 1 back
+	bundle 200 one
+	updater 0 install "$work/in"
+	bundle 100 older
+	refused 'a newer version was installed'
+	bundle 300 stranger "$work/other"
+	refused 'not signed'
+	bundle 300 elsewhere "$work/key" file
+	refused 'not signed'
+	bundle 300 changed
+	echo more >>"$work/in/bundle.tar"
+	refused 'not signed'
+	bundle later undated
+	refused 'expected seconds'
+	rm "$work/in/bundle.tar.sig"
+	refused 'is not a file'
+	mkfifo "$work/in/bundle.tar.sig"
+	refused 'is not a file'
+	updater 2
+	updater 2 install
+	updater 2 other
+	bundle 300 planned
+	DRY_RUN=1 updater 0 install "$work/in"
+	logged 'would change'
+	runs one
+}
+
+no_two_at_once() {
+	machine
+	bundle 100 one
+	exec 8>"$state/lock"
+	flock 8
+	"${shell[@]}" "$here/packaging/edgegauge-update" install "$work/in" >"$work/log" 2>&1 && die 'two updates ran at once'
+	exec 8>&-
+	logged 'another update is running'
+	runs image
+}
+
+# A repository with a build that only writes a word; it is its own origin.
+repository() {
+	mkdir -p "$1/scripts" "$1/packaging"
+	cp "$here/scripts/publish-update" "$1/scripts/"
+	cp "$here/packaging/"edgegauge{-update,.service} "$1/packaging/"
+	cat >"$1/scripts/build-release" <<'B'
+#!/bin/sh
+mkdir -p "$CARGO_TARGET_DIR/$1-unknown-linux-musl/release"
+echo built >"$CARGO_TARGET_DIR/$1-unknown-linux-musl/release/edgegauge"
+B
+	chmod +x "$1/scripts/build-release"
+	git -C "$1" init -q -b beta
+	git -C "$1" add .
+	git -C "$1" commit -q --no-gpg-sign -m first
+	git -C "$1" remote add origin "$1"
+}
+
+# publish <wanted exit status> <arguments>
+publish() {
+	local wanted=$1 status=0
+	shift
+	"$work/repo/scripts/publish-update" "$@" >"$work/log" 2>&1 <<<"${answer-y}" || status=$?
+	[ "$status" = "$wanted" ] || die "publish $*: exit $status, wanted $wanted"
+}
+
+publishes() {
+	export XDG_CONFIG_HOME=$work/config XDG_CACHE_HOME=$work/cache
+	export SSH_ASKPASS=$work/fakes/askpass SSH_ASKPASS_REQUIRE=force
+	local mine=$XDG_CONFIG_HOME/edgegauge-update
+	machine
+	repository "$work/repo"
+	mkdir -p "$mine"
+	cp "$here/packaging/edgegauge-update" "$state/"
+	publish 1 beta here
+	logged 'key is missing'
+	ssh-keygen -q -t ed25519 -N '' -C '' -f "$mine/key"
+	publish 1 beta here
+	logged 'has no passphrase'
+	ssh-keygen -q -p -P '' -N secret -f "$mine/key" >/dev/null
+	fake askpass 'echo secret'
+	echo "edgegauge-update $(cat "$mine/key.pub")" >"$state/signers"
+	publish 1 main here
+	logged 'origin has no branch main'
+	publish 1 beta -oProxyCommand=x
+	publish 1 other here
+	DRY_RUN=1 publish 0 beta here phone
+	answer='' publish 1 beta here
+	logged 'nothing was done'
+	[ ! -e "$XDG_CACHE_HOME/edgegauge-update/source" ] || die 'something was built before the yes'
+	runs image
+	printf '# mine\naway\nhere\nphone\n' >"$mine/devices"
+	publish 1 beta
+	logged 'not updated: away'
+	logged 'already at'
+	runs built
+	publish 0 beta phone
+	! grep -q building "$work/log" || die 'the signed bundle was not used again'
+	rm "$mine/key" "$mine/key.pub"
+	ssh-keygen -q -t ed25519 -N secret -C '' -f "$mine/key"
+	publish 1 beta phone
+	grep -q building "$work/log" || die 'the signature of the old key was used'
+}
+
+fakes
+for name in key other; do ssh-keygen -q -t ed25519 -N '' -C '' -f "$work/$name"; done
+for words in 'sh' 'busybox sh'; do
+	read -ra shell <<<"$words"
+	command -v "${shell[0]}" >/dev/null || continue
+	updates_and_goes_back
+	read_only_usr
+	returns_by_itself
+	refuses
+	full_disk
+	full_after_the_change
+	remembers_the_newest
+	no_two_at_once
+done
+publishes
+echo 'test-update: ok'

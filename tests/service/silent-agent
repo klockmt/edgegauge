@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands for a version that starts and never answers.
+exec sleep 600

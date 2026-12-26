@@ -8,7 +8,7 @@ For a Linux machine with systemd and Tailscale. Every command here is run as roo
   in containers and in a virtual machine, not yet on a server or a phone.
 - Tailscale with its own interface, `tailscale0`: not `--tun=userspace-networking`, and not renamed.
 - For the daily sums to follow the local day, the time zone files (`/usr/share/zoneinfo`).
-- The release binary, built with `scripts/build-release` (ARM64; see [`DEVELOPMENT.md`](DEVELOPMENT.md)).
+- The release binary, built with `scripts/build-release` (ARM64, or `scripts/build-release x86_64`; see [`DEVELOPMENT.md`](DEVELOPMENT.md)).
   It prints where it put it.
 
 ## Files
@@ -88,7 +88,8 @@ reach any address.
 
 ## Update
 
-Keep the old binary, put the new one in its place and restart. The history stays.
+Several machines at once, signed and with a way back by itself: [`UPDATE.md`](UPDATE.md). By hand, on
+one: keep the old binary, put the new one in its place and restart. The history stays.
 
 ```sh
 cp /usr/local/bin/edgegauge /usr/local/bin/edgegauge.previous
