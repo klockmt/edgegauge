@@ -20,6 +20,8 @@ expect() {
 expect clean '/build/.cargo/registry/src/lib.rs' 0
 expect home_path "$private/.cargo/lib.rs" 1
 expect user_name 'built by SomeOne' 1
+expect path_after_text "text$private" 1
+expect repository 'https://github.com/someonemt/edgegauge' 0
 
 status=0
 "$here/check-binary" "$work/absent" "$private" >/dev/null 2>&1 || status=$?
