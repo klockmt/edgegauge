@@ -5,6 +5,10 @@ All notable changes to this project are written here, in the form of
 
 ## [Unreleased]
 
+### Added
+
+- The closed list of cores says from what to what frequency they run now.
+
 ## [0.1.0-beta.1] - 2026-12-26
 
 The first version for others to try: a page with what a Linux machine is doing and has been doing, for

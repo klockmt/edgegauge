@@ -220,3 +220,14 @@ test('says once that the cores give no frequency, and leaves the column out', ()
 	assert.equal(text.match(/does not report the frequency/g).length, 1);
 	assert.doesNotMatch(text, /no data|Frequency/);
 });
+
+test('the closed cores say how many they are and from what to what frequency they run', () => {
+	const status = fixture('status-ok');
+	const hint = (...mhz) => {
+		status.cpu.cores = mhz.map((frequency_mhz, index) => ({ index, usage_pct: 1, frequency_mhz }));
+		return textOf(elements(byId(view(status), 'sec-cores')).find((n) => n.attrs.class === 'hint'));
+	};
+	assert.match(hint(2304, 768, null), /^3 · 768 – 2,304\sMHz$/);
+	assert.match(hint(768, 768), /^2 · 768\sMHz$/);
+	assert.equal(hint(null, null), '2');
+});
