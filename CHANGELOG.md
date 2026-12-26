@@ -96,7 +96,7 @@ All notable changes to this project are written here, in the form of
 - `scripts/publish-update beta|main`: one machine builds and signs what is on GitHub and updates the
   others over the tailnet. See `docs/UPDATE.md`.
 - GitHub tests every push and builds the two static binaries, with a proof of the commit they come
-  from.
+  from. `scripts/publish-update` checks it and signs those; `BUILD_HERE=1` builds on your machine.
 - `rust-toolchain.toml` sets one Rust version for every build.
 
 ### Security
