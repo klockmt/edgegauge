@@ -26,6 +26,21 @@ fn finds_our_own_children() {
     child.wait().unwrap();
 }
 
+/// The kernel keeps 15 bytes of a program's name, and may cut a letter in two.
+#[test]
+fn finds_a_child_whose_name_is_not_utf8() {
+    let sleep = Command::new("sh").args(["-c", "command -v sleep"]).output();
+    let sleep = String::from_utf8(sleep.unwrap().stdout).unwrap();
+    let dir = crate::testing::TempDir::new("odd-name");
+    let program = dir.path().join("aaaaaaaaaaaaaa\u{e9}");
+    std::os::unix::fs::symlink(sleep.trim(), &program).unwrap();
+    let mut child = Command::new(program).arg("60").spawn().unwrap();
+    let found = children_of(std::process::id());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(found.iter().any(|c| c.pid == child.id()));
+}
+
 #[test]
 fn a_test_is_nobodys_reaper() {
     assert!(!adopts());

@@ -117,6 +117,7 @@ All notable changes to this project are written here, in the form of
   points to one stretch of a coarser level, and a level that holds many is written early.
 - What a plugin leaves in the place of a history file, such as a pipe or a file larger than the
   memory, no longer stops the agent, now or at its next start.
+- A process that a plugin leaves behind is ended also when its name is not valid UTF-8.
 
 ### Fixed
 
