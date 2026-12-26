@@ -435,8 +435,9 @@ its sandbox. A plugin there:
 - cannot read what only root or a group may read: most logs, the journal, other users' files;
 - has no devices: `/dev` holds only `null`, `zero`, `random` and the like, so no watchdog and no
   block device;
-- sees the file system read-only, with a `/tmp` of its own and home directories not writable. It
-  can write where the agent can, which includes the history: leave that alone;
+- sees the file system read-only, with a `/tmp` of its own and home directories not writable.
+  That `/tmp` is in the service's memory: keep little there. The plugin is the same user as the
+  agent, so it could change the history or stop the agent: install only programs you trust;
 - reaches this machine (`127.0.0.1`, `::1`) and the tailnet, and no other address; a name resolves
   only through a resolver on this machine or in the tailnet;
 - does not see `/run/tailscale`, so the `tailscale` command has no answer there;

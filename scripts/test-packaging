@@ -24,6 +24,11 @@ has "$unit" 'DynamicUser=yes'
 has "$unit" 'CapabilityBoundingSet='
 has "$unit" 'IPAddressDeny=any'
 has "$unit" 'IPAddressAllow=localhost 100.64.0.0/10 fd7a:115c:a1e0::/48'
+# A plugin runs as the agent's user: it can end the agent, and must not outgrow the limits.
+has "$unit" 'Restart=always'
+has "$unit" 'MemorySwapMax=0'
+has "$unit" 'PrivateTmp=disconnected'
+has "$unit" 'IOWeight=20'
 # Each of these loses a figure, and nothing would fail on it.
 lacks "$unit" '^(ProtectProc|ProcSubset|PrivateUsers|PrivateNetwork)='
 lacks "$unit" '^ProtectHome=(yes|tmpfs|true)$'

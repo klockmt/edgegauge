@@ -130,6 +130,9 @@ confinement() {
 	equals 'metrics.d is root'\''s' 'stat -c "%U:%G %a" /run/edgegauge/metrics.d' 'root:root 755'
 	equals 'memory, tasks and CPU are limited' "cat $cgroup/memory.max $cgroup/pids.max $cgroup/cpu.max" \
 		"$(printf '134217728\n128\n50000 100000')"
+	equals 'and it gets no swap' "cat $cgroup/memory.swap.max" 0
+	check '/tmp and /var/tmp are in that memory, not on the disk' \
+		"[ \$(grep -cE '^tmpfs (/var)?/tmp tmpfs rw' ${status%status}mounts) = 2 ]"
 }
 
 on_the_tailnet() {
@@ -230,6 +233,9 @@ crash() {
 	x 'kill -ABRT $(systemctl show -p MainPID --value edgegauge)'
 	eventually 20 'systemd restarts it after a crash' \
 		"test \$(systemctl show -p NRestarts --value edgegauge) = 1 && curl -sf http://$tailnet4:8470/healthz"
+	x 'kill -TERM $(systemctl show -p MainPID --value edgegauge)'
+	eventually 20 'and after a SIGTERM that systemd did not send' \
+		"test \$(systemctl show -p NRestarts --value edgegauge) = 2 && curl -sf http://$tailnet4:8470/healthz"
 }
 
 history_bytes() {

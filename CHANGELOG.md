@@ -126,6 +126,9 @@ All notable changes to this project are written here, in the form of
   target's, and what is run is the file that was checked.
 - A plugin that changes what its sums refer to at every sample no longer has the whole day read from
   the disk each time: a changed sum is read anew at most every 5 minutes.
+- The service: it starts again also after a clean end that nobody asked for, as a plugin can send it
+  SIGTERM; it uses no swap; `/tmp` counts in its memory instead of filling the disk (systemd 257 or
+  later); and other services go first at the disk.
 
 ### Fixed
 
