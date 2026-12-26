@@ -1,15 +1,18 @@
 // What the page does with an answer, a silence, a choice of period and being hidden.
+import { STALE_AFTER_S } from './health.js';
 import { createPoller } from './poll.js';
 import { wantedSeries } from './series.js';
 
 class Session {
 	state = { status: null, answeredAt: null, failed: false, period: '1h' };
+	/** Whether the last request was answered, be it by a hub for a machine that is silent. */
+	heard = false;
 	ticking = null;
 	askedOthers = false;
 
 	constructor({ request, history, periods, draw, hidden, now, timers }) {
 		Object.assign(this, { history, periods, draw, hidden, now, timers });
-		const hear = { onResult: (status) => this.answered(status), onFailure: () => this.unanswered() };
+		const hear = { onResult: (answer) => this.answered(answer), onFailure: () => this.unanswered() };
 		this.poller = createPoller({ request, ...hear, timers });
 	}
 
@@ -19,8 +22,8 @@ class Session {
 
 	// History waits for a status to say which series there are, and for an agent that answers.
 	askHistory() {
-		const { status, failed, period } = this.state;
-		if (!status || failed || this.hidden()) return;
+		const { status, period } = this.state;
+		if (!status || !this.heard || this.hidden()) return;
 		this.history.refresh(period, wantedSeries(status))?.then(() => {
 			this.show();
 			this.askOthers();
@@ -36,15 +39,19 @@ class Session {
 		for (const period of others) await this.history.refresh(period, ids);
 	}
 
-	answered(status) {
-		if (this.state.failed) this.history.expire();
-		Object.assign(this.state, { status, answeredAt: this.now(), failed: false });
+	answered({ status, ageS }) {
+		if (this.state.failed && !this.heard) this.history.expire();
+		this.heard = true;
+		const { mono, wall } = this.now();
+		const answeredAt = { mono: mono - ageS * 1000, wall: wall - ageS * 1000 };
+		Object.assign(this.state, { status, answeredAt, failed: ageS >= STALE_AFTER_S });
 		this.show();
 		this.askHistory();
 	}
 
 	unanswered() {
 		this.state.failed = true;
+		this.heard = false;
 		this.show();
 	}
 
@@ -68,7 +75,7 @@ class Session {
 }
 
 /**
- * `periods` are the ones to choose from, `draw(state)` shows it,
+ * `request` answers `{ status, ageS }`, `periods` are the ones to choose from, `draw(state)` shows it,
  * `hidden()` tells whether the page is seen, `now()` is `{ mono, wall }`.
  * Call `watch()` at the start and whenever the page is hidden or seen.
  * @example createSession({ request, history, periods, draw, hidden, now, timers }).watch()

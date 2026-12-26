@@ -1,8 +1,9 @@
 // Wires the page to the document: asks the agent while the page is seen, and draws what it knows.
-import { fetchJson, readStatus } from './agent.js';
+import { fetchJson, fetchStatus } from './agent.js';
 import { h, keepingFocus, patch, reveal } from './dom.js';
 import { createFormat } from './format.js';
 import { createHistory, createHold } from './history.js';
+import { apiOf, chosenOf, machinesView, readMachines } from './machines.js';
 import { modelOf, pageTitle } from './model.js';
 import { createMotion } from './motion.js';
 import { createPartitions } from './partitions.js';
@@ -14,10 +15,12 @@ import { createZoom } from './zoom.js';
 
 const PERIODS = ['10min', '1h', '24h', '7d'];
 const HISTORY_TIMEOUT_MS = 10000;
+const MACHINES_EVERY_MS = 10000;
 
 const bar = document.getElementById('bar');
 const title = document.getElementById('title');
 const main = document.getElementById('detail');
+const machinesBox = document.getElementById('machines');
 const periodBox = document.getElementById('period');
 // In em, so that a larger text size gives the phone's layout sooner.
 const wide = matchMedia('(min-width: 56.25em) and (min-height: 31.25em)');
@@ -34,7 +37,8 @@ let say = null;
 
 const clock = () => ({ mono: performance.now(), wall: Date.now() });
 
-const patient = { fetchJson: (url) => fetchJson(url, AbortSignal.timeout(HISTORY_TIMEOUT_MS)), now: () => Date.now() };
+const api = apiOf(location.search);
+const patient = { fetchJson: (url) => fetchJson(api(url), AbortSignal.timeout(HISTORY_TIMEOUT_MS)), now: () => Date.now() };
 const history = createHistory(patient);
 const partitions = createPartitions(patient);
 
@@ -67,9 +71,9 @@ function render(state) {
 
 const session = createSession({
 	request: async (signal) => {
-		const status = readStatus(await fetchJson('api/v1/status', signal));
-		motion.pulse(title.querySelector('.pixel'));
-		return status;
+		const answer = await fetchStatus(api('api/v1/status'), signal);
+		if (answer.ageS === 0) motion.pulse(title.querySelector('.pixel'));
+		return answer;
 	},
 	history,
 	periods: PERIODS,
@@ -100,7 +104,7 @@ function speak() {
 
 // Tab follows what is seen: in the bar on a wide screen, after the content where it sits below.
 function placePeriods() {
-	keepingFocus(periodBox, () => (wide.matches ? bar.append(periodBox) : main.after(periodBox)));
+	keepingFocus(periodBox, () => (wide.matches ? machinesBox.before(periodBox) : main.after(periodBox)));
 }
 
 // The bar and the period control stay on screen: scrolling to a section must clear both.
@@ -110,8 +114,27 @@ function measure() {
 	root.setProperty('--bar-height', `${bar.offsetHeight}px`);
 }
 
+// Without a list the page goes on as that of one machine.
+async function listMachines() {
+	if (document.hidden) return;
+	const asked = fetchJson('api/v1/machines', AbortSignal.timeout(HISTORY_TIMEOUT_MS));
+	const machines = await asked.then(readMachines).catch(() => null);
+	if (machines) patch(machinesBox, machinesView(machines, chosenOf(location.search), say));
+}
+
+function closeMachines(event) {
+	const leaves = event.type === 'keydown' ? event.key === 'Escape' : !machinesBox.contains(event.target);
+	if (!machinesBox.open || !leaves) return;
+	const held = machinesBox.contains(document.activeElement);
+	machinesBox.open = false;
+	if (held) machinesBox.querySelector('summary').focus();
+}
+
 speak();
 placePeriods();
+listMachines();
+setInterval(listMachines, MACHINES_EVERY_MS);
+['click', 'keydown'].forEach((type) => addEventListener(type, closeMachines));
 const sizes = new ResizeObserver(measure);
 [bar, periodBox].forEach((element) => sizes.observe(element));
 wide.addEventListener('change', placePeriods);
@@ -138,5 +161,8 @@ addEventListener('languagechange', () => {
 	speak();
 	session.show();
 });
-document.addEventListener('visibilitychange', () => session.watch());
+document.addEventListener('visibilitychange', () => {
+	session.watch();
+	listMachines();
+});
 session.watch();

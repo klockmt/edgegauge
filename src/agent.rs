@@ -18,6 +18,7 @@ use crate::api::{
 use crate::collect::{Collector, Reading, blocks};
 use crate::config::Config;
 use crate::history::{History, Sample};
+use crate::hub::Remote;
 use crate::log;
 use crate::plugins::{Collected, Plugins};
 use crate::query::HistoryQuery;
@@ -73,6 +74,8 @@ pub struct Agent {
     /// The last list of block devices and when it was read: it hardly changes, and a phone has
     /// more than a hundred.
     blocks: Mutex<Option<(Instant, BlockDevices)>>,
+    /// The machines it follows as a hub.
+    others: Vec<Arc<Remote>>,
 }
 
 /// What goes to the disk and comes back, apart from [`Core`] so that a status request never waits
@@ -121,6 +124,9 @@ impl Agent {
             history,
             totals: Totals::default(),
         };
+        let dir = &config.history.dir;
+        let remote = |machine| Arc::new(Remote::new(machine, dir));
+        let others = config.machines.iter().map(remote).collect();
         let agent = Agent {
             config,
             zone: TimeZone::system(),
@@ -129,6 +135,7 @@ impl Agent {
             questions: Arc::new(Semaphore::new(1)),
             root: root.to_owned(),
             blocks: Mutex::new(None),
+            others,
         };
         (Arc::new(agent), sampler)
     }
@@ -206,6 +213,10 @@ impl Agent {
             && let Err(error) = history.flush().await
         {
             log::error("history_flush_failed", &error);
+        }
+        drop(kept);
+        for other in &self.others {
+            other.flush().await;
         }
     }
 }
@@ -330,6 +341,10 @@ fn status_of(config: &Config, reading: Reading, now: Moment) -> Status {
 }
 
 impl Source for Agent {
+    fn others(&self) -> &[Arc<Remote>] {
+        &self.others
+    }
+
     async fn status(&self) -> Status {
         self.status_at(Moment::now()).await
     }

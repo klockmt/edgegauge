@@ -3,6 +3,8 @@
 
 const en = {
 	thisMachine: 'This machine',
+	machines: 'Machines',
+	machineOk: 'All is well',
 	noData: 'no data',
 	yes: 'yes',
 	no: 'no',
@@ -156,6 +158,8 @@ const en = {
 
 const ptBR = {
 	thisMachine: 'Esta máquina',
+	machines: 'Máquinas',
+	machineOk: 'Tudo bem',
 	noData: 'sem dados',
 	yes: 'sim',
 	no: 'não',

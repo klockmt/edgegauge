@@ -1,0 +1,101 @@
+{
+  "$defs": {
+    "MachineKind": {
+      "enum": [
+        "phone",
+        "server"
+      ],
+      "type": "string"
+    },
+    "MachineSummary": {
+      "description": "One machine of the list, by the last figures it gave.",
+      "properties": {
+        "age_s": {
+          "description": "The time since it gave them.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Its place in `/api/v1/machines/<id>/…`; `null` for the machine that answers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`null`, with `state` and `age_s`, while it has not answered yet."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/State"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "state",
+        "age_s"
+      ],
+      "type": "object"
+    },
+    "MachinesSchema": {
+      "enum": [
+        "edgegauge.machines/v1"
+      ],
+      "type": "string"
+    },
+    "State": {
+      "description": "The state of an item, and of the whole machine.",
+      "enum": [
+        "ok",
+        "attention",
+        "problem"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/machines`: this machine first, then those a hub follows.",
+  "properties": {
+    "machines": {
+      "items": {
+        "$ref": "#/$defs/MachineSummary"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "$ref": "#/$defs/MachinesSchema"
+    }
+  },
+  "required": [
+    "schema",
+    "machines"
+  ],
+  "title": "Machines",
+  "type": "object"
+}

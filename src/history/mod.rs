@@ -199,6 +199,11 @@ impl History {
         blocking(move || read::raw(&view, &id, from_unix_s, to_unix_s)).await?
     }
 
+    /// The time of the newest sample recorded.
+    pub fn newest_unix_s(&self) -> Option<i64> {
+        self.memory.newest
+    }
+
     pub fn info(&self) -> HistoryInfo {
         let store = lock(&self.store);
         let in_memory = self.memory.pending.span().map(|span| span.0);

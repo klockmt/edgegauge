@@ -98,6 +98,9 @@ All notable changes to this project are written here, in the form of
 - GitHub tests every push and builds the two static binaries, with a proof of the commit they come
   from. `scripts/publish-update` checks it and signs those; `BUILD_HERE=1` builds on your machine.
 - `rust-toolchain.toml` sets one Rust version for every build.
+- A hub: an agent with `[hub.machines]` in its configuration follows other machines, keeps a copy of
+  their history and shows them all on its page, behind the three lines at the top right. A machine
+  that does not answer keeps its last figures there, with their age (`docs/INSTALL.md`).
 
 ### Security
 

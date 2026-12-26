@@ -31,3 +31,8 @@ port = 8470
 [plugins]
 exec_dirs = ["/usr/lib/edgegauge/plugins.d"]
 metrics_dirs = ["/run/edgegauge/metrics.d"]
+
+# A hub also follows other machines and keeps their history: its page has a list to change machine.
+# The name is yours to choose; the address is what `tailscale ip -4` says there.
+# [hub.machines]
+# moto-g60 = "100.64.0.7"
