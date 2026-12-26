@@ -334,6 +334,9 @@ for name in key other; do ssh-keygen -q -t ed25519 -N '' -C '' -f "$work/$name";
 for words in 'sh' 'busybox sh'; do
 	read -ra shell <<<"$words"
 	command -v "${shell[0]}" >/dev/null || continue
+	# Ubuntu's busybox runs its own cp and sleep before those in PATH, so the fakes do nothing in it.
+	# The fake sleep needs no argument; busybox's own refuses.
+	"${shell[@]}" -c sleep 2>/dev/null || { echo "test-update: skipped $words, which ignores the fakes" >&2 && continue; }
 	updates_and_goes_back
 	read_only_usr
 	returns_by_itself
