@@ -122,6 +122,8 @@ All notable changes to this project are written here, in the form of
   a neighbour on the LAN could route to the tailnet's address where the kernel does not apply the
   unit's address filter, or when it had an address of the same range (`100.64.0.0/10`).
 - The connections a machine makes to its own agent share one limit, whatever address they come from.
+- A plugin's link is refused when somebody else can write to any directory on its way, not only the
+  target's, and what is run is the file that was checked.
 
 ### Fixed
 

@@ -213,8 +213,10 @@ Refused with a log line, because someone else could write what would run:
 
 - a file or directory that its group or others can write to (an ACL that grants writing counts);
 - one owned by neither root nor the user the agent runs as;
-- a symbolic link whose target, or the target's directory, fails these rules, or that leads
-  nowhere. Links that pass are followed, so a package may link into its own directory;
+- a symbolic link whose target, or any directory on the way to it, fails these rules, or that leads
+  nowhere. A directory above the target's may be a sticky one, such as `/tmp`. Links that pass are
+  followed, so a package may link into its own directory; the program is started by the target's
+  path, so its `$0` is not the link's name;
 - anything that is not a regular file.
 
 The directories above the configured one are not checked: keep them writable by root only, as
