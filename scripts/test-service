@@ -131,8 +131,10 @@ confinement() {
 	equals 'memory, tasks and CPU are limited' "cat $cgroup/memory.max $cgroup/pids.max $cgroup/cpu.max" \
 		"$(printf '134217728\n128\n50000 100000')"
 	equals 'and it gets no swap' "cat $cgroup/memory.swap.max" 0
+	# The container's own /tmp may be one too, without a size.
 	check '/tmp and /var/tmp are in that memory, not on the disk' \
-		"[ \$(grep -cE '^tmpfs (/var)?/tmp tmpfs rw' ${status%status}mounts) = 2 ]"
+		"[ \$(grep -cE '^tmpfs (/var)?/tmp tmpfs rw.*,size=' ${status%status}mounts) = 2 ]"
+	equals 'and a plugin can write there' "stat -c %a ${status%status}root/tmp ${status%status}root/var/tmp" "$(printf '1777\n1777')"
 }
 
 on_the_tailnet() {

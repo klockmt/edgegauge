@@ -164,6 +164,9 @@ unfiltered() {
 	check 'also over IPv6' '! from_peer fd00:50::2 "http://[$tailnet6]:8470/healthz"'
 	check 'this machine reaches its own address' 'curl -gsf -m 4 $status_url && curl -gsf -m 4 "http://[$tailnet6]:8470/healthz"'
 	rm -r /run/systemd/system.control/edgegauge.service.d && systemctl daemon-reload
+	# The filter in force is put in place anew only at a start.
+	systemctl restart edgegauge
+	eventually 12 'it is back with the filter' 'curl -gsf $status_url'
 	check 'the filter is back' '! systemctl show -p IPAddressAllow --value edgegauge | grep -q "0.0.0.0/0"'
 }
 
