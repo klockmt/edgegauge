@@ -71,8 +71,8 @@ program() {
 check_machine() {
 	[ -d "$root/run/systemd/system" ] || die 'this system does not run systemd, which edgegauge needs'
 	case $(uname -m) in x86_64 | aarch64) ;; *) die "there is no edgegauge for $(uname -m), only for x86_64 and aarch64" ;; esac
-	for tool in curl ssh-keygen flock tar systemd-sysusers systemd-tmpfiles; do
-		command -v "$tool" >/dev/null || die "$tool is missing: install it and run this again"
+	for tool in curl ssh-keygen flock tar cmp awk find systemd-sysusers systemd-tmpfiles; do
+		command -v "$tool" >/dev/null || die "$tool is missing: install it (cmp comes in diffutils, ssh-keygen in the OpenSSH client) and run this again"
 	done
 	command -v tailscale >/dev/null || die 'Tailscale is missing: see https://tailscale.com/download'
 	[ -n "$(own_address)" ] || die 'Tailscale is not connected: run "tailscale up" and then this again'
