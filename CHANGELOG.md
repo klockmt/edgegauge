@@ -5,6 +5,30 @@ All notable changes to this project are written here, in the form of
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-26
+
+Two changes to the page, after a first day with a hub.
+
+### Added
+
+- The closed list of cores says from what to what frequency they run now.
+
+### Fixed
+
+- In a hub's list the pixel is red only for a machine that does not answer; one with a problem shows the
+  problem's sign beside the word.
+
+### Tested
+
+- The list and the cores on the page of a real hub with three machines, at a phone's width.
+- `edgegauge hub <machine>` between a PC and an ARM64 cloud server, there and back over SSH.
+- The install command of v0.1.0-beta.1, from GitHub, on clean Arch Linux, Debian 13 and Oracle Linux 10.
+
+### Known issues
+
+- The ones of v0.1.0-beta.1, but for moving the hub, which works between real machines. The history that
+  is missing after a restart without the internet is #1.
+
 ## [0.1.0-beta.1] - 2026-12-26
 
 The first version for others to try: a page with what a Linux machine is doing and has been doing, for

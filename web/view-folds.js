@@ -65,6 +65,14 @@ export function partitionsFold(model) {
 	return fold(model, { id: 'sec-partitions', title: words.t('partitions'), hint: '' }, body);
 }
 
+/** The slowest and the fastest core of now: "1,106 – 2,395 MHz", or one figure when they are alike. */
+function frequencyRange(cores, format) {
+	const known = cores.map((c) => c.frequency_mhz).filter(isNumber);
+	if (!known.length) return '';
+	const [low, high] = [Math.min(...known), Math.max(...known)].map(format.frequency);
+	return low === high ? low : `${low.replace(/\sMHz$/, '')} – ${high}`;
+}
+
 export function coresFold(model) {
 	const { words, format } = model.say;
 	const cores = model.status.cpu.cores;
@@ -78,7 +86,7 @@ export function coresFold(model) {
 	const heads = [words.t('core'), words.t('use'), ...(timed ? [words.t('frequency')] : [])];
 	const note = timed ? null : h('p', { class: 'note' }, words.t('noFrequency'));
 	const body = cores?.length ? [note, table(heads, cores.map(row))] : null;
-	const hint = cores ? String(cores.length) : words.t('noData');
+	const hint = cores ? [cores.length, frequencyRange(cores, format)].filter(Boolean).join(' · ') : words.t('noData');
 	return fold(model, { id: 'sec-cores', title: words.t('cores'), hint }, body);
 }
 

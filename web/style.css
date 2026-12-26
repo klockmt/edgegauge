@@ -132,14 +132,17 @@ b { font-weight: 700; }
 	width: min(22rem, 100vw - 2 * var(--side)); max-height: calc(100dvh - var(--bar-height) - 1rem); overflow-y: auto;
 	padding: 2px; background: var(--page); outline: 1px solid var(--on);
 }
-.machines a { display: flex; align-items: baseline; min-height: max(44px, 3rem); padding: .75rem .875rem; background: var(--fill); color: var(--strong); text-decoration: none; }
+.machines a { display: flex; align-items: center; min-height: max(44px, 3rem); padding: .75rem .875rem; background: var(--fill); color: var(--strong); text-decoration: none; }
 .machines a:hover, .machines a:active { background: var(--hover); }
 .machines a:focus-visible { outline-offset: -3px; }
 .machines a[aria-current] { background: var(--strong); color: var(--page); }
-.machines .pixel { flex: none; align-self: center; background: var(--level, var(--lit)); }
+.machines .pixel { flex: none; }
+/* The page's own .live or .lost is around the list. */
+.machines .live .pixel { background: var(--lit); }
+.machines .lost .pixel { background: var(--crit); }
 .machines .name { min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
-.machines .said { margin-left: auto; padding-left: 1rem; color: var(--weak); text-align: right; }
-.machines a[aria-current] .said { color: inherit; }
+.machines .said { display: flex; margin-left: auto; padding-left: 1rem; color: var(--weak); text-align: right; }
+.machines a[aria-current] .said, .machines a[aria-current] .tag, .machines a[aria-current] .icon { color: inherit; }
 
 /* ---- the answer ---- */
 

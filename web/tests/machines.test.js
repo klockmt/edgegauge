@@ -29,18 +29,27 @@ test('links every machine, marks the chosen one and says how each is', () => {
 	assert.deepEqual(
 		links.map((a) => [a.attrs.href, a.attrs['aria-current'], a.attrs.class]),
 		[
-			['./', null, 'ok'],
-			['?machine=moto-g60', 'page', 'attention'],
+			['./', null, 'live'],
+			['?machine=moto-g60', 'page', 'live'],
 		],
 	);
 	assert.match(textOf(links[0]), /server All is well/);
 });
 
+test('a machine with a problem still answers: the sign is beside the word, not on the pixel', () => {
+	const [, link] = linksOf([server, { ...phone, state: 'problem' }], null);
+	assert.equal(link.attrs.class, 'live');
+	const tag = link.children.at(-1).children[0];
+	assert.equal(tag.attrs.class, 'tag problem');
+	assert.match(tag.children[0].attrs.class, /icon-problem/);
+	assert.match(textOf(link), /moto-g60 .*Problem/);
+});
+
 test('a machine that is silent is never said to be well', () => {
 	const [gone, never] = linksOf([{ ...server, age_s: 90 }, { ...phone, state: null, age_s: null }], null);
-	assert.equal(gone.attrs.class, 'problem');
+	assert.equal(gone.attrs.class, 'lost');
 	assert.match(textOf(gone), /No answer for/);
-	assert.equal(never.attrs.class, 'problem');
+	assert.equal(never.attrs.class, 'lost');
 	assert.match(textOf(never), /No answer yet/);
 });
 
